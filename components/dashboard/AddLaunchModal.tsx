@@ -13,7 +13,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useStore } from "@/lib/store";
+import { getTokenMetadata } from "@/lib/pricing/dexscreener";
 import type { Launch } from "@/types";
+import { Loader2 } from "lucide-react";
 
 interface AddLaunchModalProps {
   open: boolean;
@@ -22,38 +24,66 @@ interface AddLaunchModalProps {
 
 export function AddLaunchModal({ open, onClose }: AddLaunchModalProps) {
   const { wallets, addLaunch } = useStore();
-  const [tokenName, setTokenName] = useState("");
   const [tokenContract, setTokenContract] = useState("");
-  const [initialCapital, setInitialCapital] = useState("");
-  const [selectedWallets, setSelectedWallets] = useState<Set<string>>(new Set());
+  const [selectedWallets, setSelectedWallets] = useState<Set<string>>(
+    new Set(wallets.map((w) => w.id)) // Default: select all wallets
+  );
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!tokenName || !tokenContract || !initialCapital || selectedWallets.size === 0) {
-      alert("Please fill all fields and select at least one wallet");
+    if (!tokenContract || selectedWallets.size === 0) {
+      alert("Please enter token contract and select at least one wallet");
       return;
     }
 
-    const launch: Launch = {
-      id: crypto.randomUUID(),
-      tokenName: tokenName.trim(),
-      tokenContract: tokenContract.trim(),
-      walletIds: Array.from(selectedWallets),
-      initialCapital: parseFloat(initialCapital),
-      launchDate: new Date(),
-      status: "active",
-    };
+    setIsSubmitting(true);
 
-    addLaunch(launch);
-    handleClose();
+    try {
+      // Fetch token metadata from DexScreener
+      console.log("🔍 Fetching token metadata from DexScreener...");
+      const metadata = await getTokenMetadata(tokenContract.trim());
+
+      const launch: Launch = {
+        id: crypto.randomUUID(),
+        tokenContract: tokenContract.trim(),
+        tokenTicker: metadata?.symbol || 'UNKNOWN',
+        tokenName: metadata?.name || tokenContract.trim().slice(0, 8) + '...',
+        tokenLogo: metadata?.logo || '',
+        walletIds: Array.from(selectedWallets),
+        launchedAt: new Date(), // Automatic timestamp - NOW
+        status: "active",
+      };
+
+      console.log("✅ Launch created:", launch);
+      addLaunch(launch);
+      handleClose();
+    } catch (error) {
+      console.error("❌ Error adding launch:", error);
+      alert("Failed to fetch token metadata. The launch will be created with default name.");
+      
+      // Create launch anyway with fallback data
+      const launch: Launch = {
+        id: crypto.randomUUID(),
+        tokenContract: tokenContract.trim(),
+        tokenTicker: 'UNKNOWN',
+        tokenName: tokenContract.trim().slice(0, 8) + '...',
+        tokenLogo: '',
+        walletIds: Array.from(selectedWallets),
+        launchedAt: new Date(),
+        status: "active",
+      };
+      
+      addLaunch(launch);
+      handleClose();
+      setIsSubmitting(false);
+    }
   };
 
   const handleClose = () => {
-    setTokenName("");
     setTokenContract("");
-    setInitialCapital("");
-    setSelectedWallets(new Set());
+    setSelectedWallets(new Set(wallets.map((w) => w.id)));
     onClose();
   };
 
@@ -87,35 +117,17 @@ export function AddLaunchModal({ open, onClose }: AddLaunchModalProps) {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="tokenName">Token Name</Label>
-            <Input
-              id="tokenName"
-              placeholder="e.g., PEPE"
-              value={tokenName}
-              onChange={(e) => setTokenName(e.target.value)}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="tokenContract">Token Contract Address</Label>
+            <Label htmlFor="tokenContract">Token Contract Address (CA)</Label>
             <Input
               id="tokenContract"
-              placeholder="Enter Solana token address"
+              placeholder="e.g., 7xKXtg2CW87d97TXJSDpbD5jBkheTqA83..."
               value={tokenContract}
               onChange={(e) => setTokenContract(e.target.value)}
+              className="font-mono text-sm"
             />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="initialCapital">Initial Capital ($)</Label>
-            <Input
-              id="initialCapital"
-              type="number"
-              step="0.01"
-              placeholder="e.g., 10000"
-              value={initialCapital}
-              onChange={(e) => setInitialCapital(e.target.value)}
-            />
+            <p className="text-xs text-muted-foreground">
+              Token name and ticker will be auto-detected
+            </p>
           </div>
 
           <div className="space-y-3">
@@ -161,10 +173,19 @@ export function AddLaunchModal({ open, onClose }: AddLaunchModalProps) {
           </div>
 
           <div className="flex justify-end gap-3 pt-4">
-            <Button type="button" variant="outline" onClick={handleClose}>
+            <Button type="button" variant="outline" onClick={handleClose} disabled={isSubmitting}>
               Cancel
             </Button>
-            <Button type="submit">Add Launch</Button>
+            <Button type="submit" disabled={isSubmitting}>
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Adding...
+                </>
+              ) : (
+                'Add Launch'
+              )}
+            </Button>
           </div>
         </form>
       </DialogContent>
