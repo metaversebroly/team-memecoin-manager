@@ -59,28 +59,52 @@ export class HeliusTransactionParser {
 
       if (!tokenTransfer) continue;
 
-      // Find corresponding SOL transfer
-      const solTransfer = tx.nativeTransfers?.find(
-        t => t.fromUserAccount === walletAddress || t.toUserAccount === walletAddress
-      );
-
-      // Alternative: check accountData for native balance changes
+      // Determine if BUY or SELL first (based on token transfer direction)
+      const isBuy = tokenTransfer.toUserAccount === walletAddress;
+      
+      // Prefer accountData for native balance changes (more reliable)
       let solAmount = 0;
       
-      if (solTransfer) {
-        solAmount = Math.abs(solTransfer.amount) / 1e9; // Lamports to SOL
-      } else if (tx.accountData) {
-        // Fallback: use account balance changes
+      if (tx.accountData) {
         const accountChange = tx.accountData.find(
           acc => acc.account === walletAddress
         );
-        if (accountChange) {
-          solAmount = Math.abs(accountChange.nativeBalanceChange) / 1e9;
+        if (accountChange && accountChange.nativeBalanceChange !== undefined) {
+          // nativeBalanceChange: negative = wallet spent SOL, positive = wallet received SOL
+          // For BUY: should be negative (wallet spent)
+          // For SELL: should be positive (wallet received)
+          const balanceChange = accountChange.nativeBalanceChange / 1e9; // Convert lamports to SOL
+          
+          if (isBuy) {
+            // BUY: wallet spent SOL, balanceChange should be negative
+            solAmount = Math.abs(balanceChange); // Amount spent (always positive)
+          } else {
+            // SELL: wallet received SOL, balanceChange should be positive
+            solAmount = Math.abs(balanceChange); // Amount received (always positive)
+          }
         }
       }
-
-      // Determine if BUY or SELL
-      const isBuy = tokenTransfer.toUserAccount === walletAddress;
+      
+      // Fallback to nativeTransfers if accountData didn't work
+      if (solAmount === 0 && tx.nativeTransfers) {
+        const solTransfer = tx.nativeTransfers.find(
+          t => t.fromUserAccount === walletAddress || t.toUserAccount === walletAddress
+        );
+        
+        if (solTransfer) {
+          if (isBuy) {
+            // BUY: wallet sends SOL
+            if (solTransfer.fromUserAccount === walletAddress) {
+              solAmount = Math.abs(solTransfer.amount) / 1e9;
+            }
+          } else {
+            // SELL: wallet receives SOL
+            if (solTransfer.toUserAccount === walletAddress) {
+              solAmount = Math.abs(solTransfer.amount) / 1e9;
+            }
+          }
+        }
+      }
       
       // Skip if we couldn't determine SOL amount (likely not a swap)
       if (solAmount === 0) continue;
@@ -99,11 +123,14 @@ export class HeliusTransactionParser {
 
   /**
    * Get ALL swaps for a wallet + token (handles pagination)
+   * Limited to 500 transactions max to avoid Helius rate limits (50 req/min)
+   * For bundle wallets with few transactions, this is more than enough.
+   * Recent swaps are fetched first, so this limit covers most use cases.
    */
   async getAllSwaps(
     walletAddress: string,
     tokenMint: string,
-    maxTransactions: number = 1000
+    maxTransactions: number = 500
   ): Promise<ParsedSwap[]> {
     let allSwaps: ParsedSwap[] = [];
     let beforeSignature: string | undefined;

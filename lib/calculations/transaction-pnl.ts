@@ -25,6 +25,7 @@ export async function calculateWalletPnL(
     let sellCount = 0;
 
     for (const swap of swaps) {
+      console.log(`📝 Swap: ${swap.type} | SOL: ${swap.solAmount.toFixed(4)} | Tokens: ${swap.tokenAmount}`);
       if (swap.type === 'buy') {
         totalSOLSpent += swap.solAmount;
         buyCount++;
@@ -33,6 +34,8 @@ export async function calculateWalletPnL(
         sellCount++;
       }
     }
+    
+    console.log(`💵 Totals: Spent=${totalSOLSpent.toFixed(4)} SOL | Received=${totalSOLReceived.toFixed(4)} SOL`);
 
     // 3. Get current holdings
     const { amount: currentTokenAmount } = await heliusClient.getWalletTokenValue(
@@ -55,6 +58,8 @@ export async function calculateWalletPnL(
     const realizedPnL = totalSOLReceived - totalSOLSpent;
     const unrealizedPnL = currentTokenValueSOL;
     const totalPnL = realizedPnL + unrealizedPnL;
+    
+    console.log(`📊 P&L Calc: Realized=${realizedPnL.toFixed(4)} SOL | Unrealized=${unrealizedPnL.toFixed(4)} SOL | Total=${totalPnL.toFixed(4)} SOL`);
     
     const totalPnLPercentage = totalSOLSpent > 0 
       ? (totalPnL / totalSOLSpent) * 100 
@@ -163,6 +168,8 @@ export async function calculateLaunchPnL(
       }
     );
 
+    console.log(`📊 Aggregated Totals: Spent=${totals.totalSOLSpent.toFixed(4)} SOL | Received=${totals.totalSOLReceived.toFixed(4)} SOL | CurrentValue=${totals.totalCurrentValueSOL.toFixed(4)} SOL`);
+    
     const totalPnLPercentage = totals.totalSOLSpent > 0
       ? (totals.totalPnL / totals.totalSOLSpent) * 100
       : 0;
@@ -175,7 +182,7 @@ export async function calculateLaunchPnL(
     const safeTotalPnLPercentage = isNaN(totalPnLPercentage) ? 0 : totalPnLPercentage;
     const safeRoiMultiple = isNaN(roiMultiple) ? 0 : roiMultiple;
 
-    console.log(`✅ Launch P&L: ${totals.totalPnL >= 0 ? '+' : ''}${totals.totalPnL.toFixed(2)} SOL (${safeTotalPnLPercentage.toFixed(2)}% | ${safeRoiMultiple.toFixed(2)}x)`);
+    console.log(`✅ Launch P&L: ${totals.totalPnL >= 0 ? '+' : ''}${totals.totalPnL.toFixed(4)} SOL (${safeTotalPnLPercentage.toFixed(2)}% | ${safeRoiMultiple.toFixed(2)}x)`);
 
     return {
       launchId: launch.id,
