@@ -139,15 +139,26 @@ export async function getMultipleTokenPrices(
 
 /**
  * Get SOL price in USD
- * Using hardcoded value for now (can be updated to fetch from Coingecko)
+ * Fetches dynamically from DexScreener using WSOL mint
+ * Falls back to hardcoded value if API fails
  */
 export async function getSolPrice(): Promise<number> {
-  // Option 1: Hardcoded (fast, reliable)
-  const HARDCODED_SOL_PRICE = 178; // Update this manually or fetch from Coingecko
+  const WSOL_MINT = "So11111111111111111111111111111111111111112"; // Wrapped SOL
+  const FALLBACK_SOL_PRICE = 178; // Fallback if API fails
   
-  // Option 2: Fetch from DexScreener (using WSOL mint)
-  // const SOL_MINT = "So11111111111111111111111111111111111111112";
-  // return getTokenPrice(SOL_MINT);
-  
-  return HARDCODED_SOL_PRICE;
+  try {
+    const price = await getTokenPrice(WSOL_MINT);
+    
+    if (price > 0) {
+      console.log(`💰 SOL price: $${price.toFixed(2)}`);
+      return price;
+    }
+    
+    // If price is 0 or invalid, use fallback
+    console.warn(`⚠️ SOL price fetch failed, using fallback: $${FALLBACK_SOL_PRICE}`);
+    return FALLBACK_SOL_PRICE;
+  } catch (error) {
+    console.error(`❌ Error fetching SOL price, using fallback:`, error);
+    return FALLBACK_SOL_PRICE;
+  }
 }
