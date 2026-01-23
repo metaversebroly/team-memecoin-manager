@@ -4,42 +4,70 @@ A portfolio tracker for teams launching multiple memecoins on Solana. Track P&L 
 
 ## Current Status
 
-**Phase:** MVP (localStorage) → **Migrating to V1 (Supabase + Background Jobs)**
+**Phase:** V1 (Supabase + Background Jobs) - **Phase 5 Completed ✅**
 
-The app currently runs with **localStorage** for data persistence. We're migrating to **Supabase** for production-ready features:
-- Database persistence
-- Background jobs for P&L calculations
-- Multi-user support (coming soon)
-- Advanced analytics
+The app has been migrated from **localStorage** to **Supabase**:
+- ✅ Database persistence (Supabase PostgreSQL)
+- ✅ Background jobs (Vercel Cron for P&L calculations)
+- ✅ API Routes (CRUD for launches, wallets, team members)
+- ✅ Manual P&L refresh button
+- ✅ Automatic migration from localStorage to Supabase
+- 🚧 Dashboard enhancements (in progress)
+- 🔮 Multi-user support (planned)
 
-## Features (Current)
+## Features (Current - V1)
 
 - 📊 **Transaction-Based P&L** - Accurate P&L calculated from on-chain swap history (buys, sells, current holdings)
 - 💼 **Multi-Wallet Support** - Track dev wallet + unlimited bundle wallets
-- 🚀 **Launch Management** - Add and monitor multiple token launches
-- 👥 **Team Members** - Optional team setup with capital contributions
-- 🔄 **Auto-Refresh** - Real-time P&L updates every 5 minutes
+- 🚀 **Launch Management** - Add and monitor multiple token launches (CRUD via Supabase)
+- 👥 **Team Members** - Optional team setup with capital contributions (CRUD via Supabase)
+- 🔄 **Manual P&L Refresh** - Button to trigger P&L calculation on demand
 - 🌙 **Dark Mode** - Beautiful dark UI by default
 - 💰 **Real-Time Prices** - Token prices from DexScreener API
+- 🗄️ **Supabase Database** - All data persisted in PostgreSQL
+- 🔄 **Auto-Migration** - Automatic migration from localStorage to Supabase on first load
 
 ## Features (V1 - Coming Soon)
 
-### Dashboard Enhancements
-- **Team Capital & Win Rate** - Global metrics at the top
-- **Top Cards** - Total Deployed, Total P&L, Best Launch
-- **Activity & Success** - Launches (active/total/closed), Realized Gains, Unrealized Gains
-- **Team Performance** - Aggregated stats from all launches
+### Phase 5.9: Urgent Fixes (Next)
+- **Dynamic SOL Price** - Fetch real-time SOL price from DexScreener (currently hardcoded $128)
+- **Wallets Used Column** - Expandable row showing which wallets participated in each launch
+- **Delete Launch** - Option to delete launches with choice to keep or remove stats
 
-### Launch Details
-- **Launch Date** column in table
-- **Realized P&L** vs **Unrealized P&L** separated
-- **Wallets Used** - Expandable view showing which wallets participated
-- Individual wallet P&L per launch
+### Phase 6: Dashboard Enhancements
+- **6.1 - Dashboard Global Metrics**
+  - Team Capital & Win Rate at the top
+  - Top Cards: Total Deployed, Total P&L, Best Launch
+  - Activity & Success: Launches (active/total/closed), Realized Gains, Unrealized Gains
+  - Team Performance: Aggregated stats from all launches
+- **6.2 - Table Launches Improvements**
+  - Launch Date column (already added)
+  - Realized P&L vs Unrealized P&L separated (2 columns)
+  - Wallets Used expandable row (Phase 5.9)
+  - Individual wallet P&L per launch (after optimizations)
+- **6.3 - Performance Analytics**
+  - Wins/Losses count with average profit/loss
+  - Simple charts/graphs
 
-### Analytics
-- **Wins/Losses** - Count of profitable vs losing launches
-- **Average Profit/Loss** - Per winning/losing launch
-- **Wallets Breakdown** - Performance per wallet across all launches
+### Phase 7: Wallets Breakdown
+- Performance per wallet across all launches
+- Wallet management (change/replace/delete with stat retention)
+
+### Phase 8: Optimizations & Performance
+- Server-side caching for P&L snapshots
+- Reduced Helius API requests (batch requests, pagination)
+- Improved error handling and retry logic
+- UI/UX improvements (loading skeletons, toast notifications)
+
+### Phase 9: Bonus Features
+- Export CSV/PDF reports
+- Advanced filtering and search
+- Launch notes and tags
+
+### Phase 10: Authentication & Multi-Users
+- User authentication (Gmail/Email via Supabase Auth)
+- Team login & shared dashboard
+- Multi-user support
 
 ## Tech Stack
 
@@ -53,11 +81,17 @@ The app currently runs with **localStorage** for data persistence. We're migrati
 - **Helius API** - On-chain transaction data for Solana (Free tier: 50 req/min)
 - **DexScreener API** - Token prices and metadata
 
-### V1 (In Progress)
-- **Supabase** - PostgreSQL database (Free tier: 500 MB)
-- **Vercel Cron** - Background jobs for P&L calculations (Free tier: 1 cron job)
-- **Supabase Client** - Database queries and real-time subscriptions
-- **API Routes** - RESTful endpoints for CRUD operations
+### V1 (Current)
+- **Supabase** - PostgreSQL database (Free tier: 500 MB) ✅
+- **Vercel Cron** - Background jobs for P&L calculations (Free tier: 1 cron job) ✅
+- **Supabase Client** - Database queries and real-time subscriptions ✅
+- **API Routes** - RESTful endpoints for CRUD operations ✅
+  - `/api/launches` - Launch CRUD
+  - `/api/wallets` - Wallet CRUD (single + bulk)
+  - `/api/team-members` - Team member CRUD
+  - `/api/stats` - Aggregated statistics
+  - `/api/pnl/refresh` - Manual P&L calculation trigger
+  - `/api/cron/calculate-pnl` - Background cron job
 
 ## Getting Started
 
@@ -85,7 +119,7 @@ SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
 - Helius: [helius.dev](https://www.helius.dev/) (Free tier available)
 - Supabase: [supabase.com](https://supabase.com/) (Free tier available)
 
-> **Note:** Currently works with localStorage only. Supabase setup coming soon.
+> **Note:** App is now fully migrated to Supabase. Data automatically migrates from localStorage on first load.
 
 ### 3. Run Development Server
 
@@ -111,25 +145,37 @@ team-memecoin-manager/
 │   ├── dashboard/            # Dashboard-specific components
 │   └── setup/                # Setup step components
 ├── lib/
-│   ├── store.ts              # Zustand store (localStorage) → Migrating to Supabase
+│   ├── store.ts              # Zustand store (UI state only, data from Supabase)
 │   ├── helius/               # Helius API client
 │   │   ├── api.ts            # Wallet balances, token metadata
 │   │   ├── transactions.ts   # Transaction parsing (swaps)
 │   │   └── types.ts          # Helius API types
 │   ├── pricing/              # Price APIs
-│   │   └── dexscreener.ts   # DexScreener price client
+│   │   └── dexscreener.ts   # DexScreener price client (tokens + SOL)
 │   ├── calculations/         # P&L calculation logic
 │   │   └── transaction-pnl.ts # Transaction-based P&L
-│   └── supabase/             # V1 - Supabase client (coming soon)
-│       ├── client.ts         # Browser client
-│       └── server.ts         # Server client
-├── api/                      # V1 - API routes (coming soon)
+│   ├── supabase/             # Supabase client ✅
+│   │   ├── client.ts         # Browser client
+│   │   ├── server.ts         # Server client
+│   │   ├── types.ts          # TypeScript types
+│   │   ├── queries.ts        # Helper query functions
+│   │   ├── pnl-calculator.ts # Server-side P&L calculator
+│   │   └── stats-updater.ts  # Team stats aggregator
+│   └── migration/            # Data migration utilities
+│       └── localStorage-to-supabase.ts # Auto-migration script
+├── app/api/                  # API routes ✅
 │   ├── launches/             # Launch CRUD
-│   ├── wallets/              # Wallet CRUD
+│   ├── wallets/              # Wallet CRUD (single + bulk)
+│   ├── team-members/         # Team member CRUD
 │   ├── pnl/                  # P&L calculations
+│   │   └── refresh/          # Manual refresh endpoint
 │   ├── stats/                # Aggregated stats
 │   └── cron/                 # Background jobs
 │       └── calculate-pnl/    # Vercel Cron job
+├── supabase/
+│   └── migrations/           # SQL migrations
+│       ├── 001_initial_schema.sql
+│       └── 002_indexes.sql
 ├── hooks/
 │   └── useLaunchPnL.ts       # React Query hooks for P&L
 └── types/
@@ -165,12 +211,15 @@ team-memecoin-manager/
 
 - **Launches Table**
   - Token name, ticker, logo
-  - Capital deployed (sum of initial balances)
+  - Contract address
+  - Launch date
   - Current value (SOL)
   - P&L (SOL + percentage + ROI multiple)
   - Status (active/closed)
+  - Wallets Used (expandable row - coming in Phase 5.9)
 
-- **Auto-Refresh** - P&L updates every 5 minutes (reduced from 60s to respect Helius rate limits)
+- **Manual P&L Refresh** - Click "Refresh P&L" button to trigger calculation (avoids waiting for cron)
+- **Background Cron** - Automatic P&L calculation every 5 minutes (Vercel Cron)
 
 ## How P&L is Calculated
 
@@ -266,13 +315,14 @@ This approach:
 
 ### Environment Variables
 
-**Required (Current):**
+**Required:**
 - `NEXT_PUBLIC_HELIUS_API_KEY` - Helius API key for on-chain data
-
-**Required (V1):**
 - `NEXT_PUBLIC_SUPABASE_URL` - Supabase project URL
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` - Supabase anonymous key (public)
 - `SUPABASE_SERVICE_ROLE_KEY` - Supabase service role key (server-only)
+
+**Optional:**
+- `CRON_SECRET` - Secret to secure cron job endpoint (recommended for production)
 
 ### Clearing Data
 
@@ -282,51 +332,75 @@ This approach:
 3. Delete `team-memecoin-manager-storage`
 
 **V1 (Supabase):**
-- Data managed through Supabase dashboard
-- Soft delete for wallets/launches (preserves history)
-- Hard delete option available
+- Data managed through Supabase dashboard or API routes
+- Soft delete for wallets/launches (preserves history via `deleted_at` column)
+- Hard delete option available (removes data completely)
+- Delete launch: Choose to keep or remove stats (Phase 5.9)
 
 ## Limitations & Known Issues
 
-### Current (MVP)
-- **Data Storage:** localStorage only (browser-specific, no sync)
-- **Helius Rate Limits:** With many wallets or very active wallets, you may hit rate limits
-- **SOL Price:** Fetched dynamically from DexScreener (WSOL). Falls back to $178 USD if API fails
+### Current (V1)
+- **SOL Price:** Currently hardcoded to $128 USD (will be dynamic via DexScreener in Phase 5.9)
+- **Helius Rate Limits:** With many wallets or very active wallets, you may hit rate limits (50 req/min free tier)
 - **Token Metadata:** DexScreener metadata may not be available for very new tokens
-
-### V1 (Coming Soon)
+- **P&L per Wallet:** Not yet displayed in expandable row (coming after optimizations)
 - **Multi-User:** Not yet implemented (single user only)
 - **Authentication:** Not yet implemented
 - **Team Sharing:** Not yet implemented
 
 ## Roadmap
 
-### Completed ✅
-- [x] Transaction-based P&L calculation
-- [x] Helius API integration
-- [x] DexScreener price integration
-- [x] Team members setup
-- [x] Multi-wallet support
-- [x] Dynamic SOL price fetching (DexScreener)
-- [x] LocalStorage MVP
+### Phase 1-5: Foundation ✅ COMPLETED
+- [x] Phase 1: Supabase database setup (migrations + client)
+- [x] Phase 2: API Routes - Launches (CRUD)
+- [x] Phase 3: API Routes - Wallets (CRUD + bulk)
+- [x] Phase 4: Background Job + Stats API
+- [x] Phase 5: Migration Data + Frontend Update
+  - [x] Store Zustand migrated to Supabase
+  - [x] Components updated to use API routes
+  - [x] Automatic localStorage → Supabase migration
+  - [x] Manual P&L refresh button
 
-### V1 (In Progress) 🚧
-- [ ] Supabase database setup
-- [ ] Background jobs (Vercel Cron)
-- [ ] Dashboard V1 (Team Capital, Win Rate, Top Cards)
-- [ ] Realized/Unrealized P&L separation
-- [ ] Wallets breakdown per launch
-- [ ] Performance analytics (Wins/Losses)
-- [ ] Migration localStorage → Supabase
+### Phase 5.9: Urgent Fixes 🚧 NEXT
+- [ ] Dynamic SOL price (DexScreener WSOL) - Remove hardcoded $128
+- [ ] Wallets Used column with expandable row (no P&L per wallet yet)
+- [ ] Delete launch with option to keep/remove stats
 
-### Future 🔮
-- [ ] User authentication (Gmail/Email)
-- [ ] Team login & sharing
-- [ ] Export data to CSV
-- [ ] Historical P&L charts
+### Phase 6: Dashboard Enhancements 📋 PLANNED
+- [ ] Phase 6.1: Dashboard Global Metrics
+  - [ ] Team Capital & Win Rate
+  - [ ] Top Cards (Total Deployed, Total P&L, Best Launch)
+  - [ ] Activity & Success metrics
+  - [ ] Team Performance aggregated stats
+- [ ] Phase 6.2: Table Launches Improvements
+  - [x] Launch Date column
+  - [ ] Realized P&L vs Unrealized P&L (separate columns)
+  - [ ] Wallets Used expandable (Phase 5.9)
+  - [ ] Individual wallet P&L (after optimizations)
+- [ ] Phase 6.3: Performance Analytics
+  - [ ] Wins/Losses count
+  - [ ] Average profit/loss per win/loss
+  - [ ] Simple charts
+
+### Phase 7: Wallets Breakdown 📋 PLANNED
+- [ ] Performance per wallet across all launches
+- [ ] Wallet management (change/replace/delete with stat retention)
+
+### Phase 8: Optimizations & Performance 📋 PLANNED
+- [ ] Server-side caching for P&L snapshots
+- [ ] Reduced Helius API requests (batch, pagination)
+- [ ] Improved error handling
+- [ ] UI/UX improvements (skeletons, toasts, optimistic updates)
+
+### Phase 9: Bonus Features 🔮 FUTURE
+- [ ] Export CSV/PDF reports
+- [ ] Advanced filtering and search
 - [ ] Launch notes and tags
-- [ ] Wallet management (soft delete, replace dev wallet)
-- [ ] Advanced filtering and sorting
+
+### Phase 10: Authentication & Multi-Users 🔮 FUTURE
+- [ ] User authentication (Gmail/Email via Supabase Auth)
+- [ ] Team login & shared dashboard
+- [ ] Multi-user support
 
 ## Cost Breakdown (Free Tier)
 

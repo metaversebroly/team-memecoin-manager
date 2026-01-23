@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -8,7 +8,6 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Pencil, Trash2 } from "lucide-react";
 import { useStore } from "@/lib/store";
-import type { Wallet } from "@/types";
 
 interface WalletSetupStepProps {
   onComplete: () => void;
@@ -18,7 +17,7 @@ interface WalletSetupStepProps {
 const WALLET_TYPES = ["dev", "bundle", "volume", "holder", "team"];
 
 export function WalletSetupStep({ onComplete, onBack }: WalletSetupStepProps) {
-  const { wallets, addWallet, addWallets, removeWallet, updateWallet, completeSetup } = useStore();
+  const { wallets, addWallet, addWallets, removeWallet, updateWallet, completeSetup, loadWallets } = useStore();
   
   // Dev wallet
   const [devLabel, setDevLabel] = useState("Dev Wallet");
@@ -28,15 +27,21 @@ export function WalletSetupStep({ onComplete, onBack }: WalletSetupStepProps) {
   const [bundleAddresses, setBundleAddresses] = useState("");
   
   // Edit mode
-  const [editingWallet, setEditingWallet] = useState<Wallet | null>(null);
+  const [editingWallet, setEditingWallet] = useState<any>(null);
   const [editLabel, setEditLabel] = useState("");
   const [editType, setEditType] = useState("");
   const [customType, setCustomType] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Load existing wallets on mount
+  useEffect(() => {
+    loadWallets();
+  }, [loadWallets]);
 
   const devWallets = wallets.filter(w => w.type === "dev");
   const bundleWallets = wallets.filter(w => w.type !== "dev");
 
-  const handleAddDevWallet = () => {
+  const handleAddDevWallet = async () => {
     if (!devAddress.trim()) {
       alert("Please enter a dev wallet address");
       return;
@@ -47,19 +52,24 @@ export function WalletSetupStep({ onComplete, onBack }: WalletSetupStepProps) {
       return;
     }
 
-    const wallet: Wallet = {
-      id: crypto.randomUUID(),
-      address: devAddress.trim(),
-      label: devLabel.trim() || "Dev Wallet",
-      type: "dev"
-    };
-
-    addWallet(wallet);
-    setDevAddress("");
-    setDevLabel("Dev Wallet");
+    setIsSubmitting(true);
+    try {
+      await addWallet({
+        address: devAddress.trim(),
+        label: devLabel.trim() || "Dev Wallet",
+        type: "dev"
+      });
+      setDevAddress("");
+      setDevLabel("Dev Wallet");
+    } catch (error) {
+      console.error("Error adding dev wallet:", error);
+      alert("Failed to add dev wallet. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleAddBundleWallets = () => {
+  const handleAddBundleWallets = async () => {
     if (!bundleAddresses.trim()) {
       alert("Please paste bundle wallet addresses");
       return;
@@ -76,27 +86,34 @@ export function WalletSetupStep({ onComplete, onBack }: WalletSetupStepProps) {
       return;
     }
 
-    // Create wallets with auto-labels
-    const currentBundleCount = bundleWallets.length;
-    const newWallets: Wallet[] = addresses.map((address, index) => ({
-      id: crypto.randomUUID(),
-      address,
-      label: `Bundle ${currentBundleCount + index + 1}`,
-      type: "bundle"
-    }));
+    setIsSubmitting(true);
+    try {
+      // Create wallets with auto-labels
+      const currentBundleCount = bundleWallets.length;
+      const newWallets = addresses.map((address, index) => ({
+        address,
+        label: `Bundle ${currentBundleCount + index + 1}`,
+        type: "bundle"
+      }));
 
-    addWallets(newWallets);
-    setBundleAddresses("");
+      await addWallets(newWallets);
+      setBundleAddresses("");
+    } catch (error) {
+      console.error("Error adding bundle wallets:", error);
+      alert("Failed to add bundle wallets. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleStartEdit = (wallet: Wallet) => {
+  const handleStartEdit = (wallet: any) => {
     setEditingWallet(wallet);
     setEditLabel(wallet.label);
     setEditType(WALLET_TYPES.includes(wallet.type) ? wallet.type : "custom");
     setCustomType(WALLET_TYPES.includes(wallet.type) ? "" : wallet.type);
   };
 
-  const handleSaveEdit = () => {
+  const handleSaveEdit = async () => {
     if (!editingWallet) return;
 
     const finalType = editType === "custom" ? customType.trim() : editType;
@@ -106,15 +123,23 @@ export function WalletSetupStep({ onComplete, onBack }: WalletSetupStepProps) {
       return;
     }
 
-    updateWallet(editingWallet.id, {
-      label: editLabel.trim(),
-      type: finalType
-    });
+    setIsSubmitting(true);
+    try {
+      await updateWallet(editingWallet.id, {
+        label: editLabel.trim(),
+        type: finalType
+      });
 
-    setEditingWallet(null);
-    setEditLabel("");
-    setEditType("");
-    setCustomType("");
+      setEditingWallet(null);
+      setEditLabel("");
+      setEditType("");
+      setCustomType("");
+    } catch (error) {
+      console.error("Error updating wallet:", error);
+      alert("Failed to update wallet. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleCancelEdit = () => {
@@ -122,6 +147,22 @@ export function WalletSetupStep({ onComplete, onBack }: WalletSetupStepProps) {
     setEditLabel("");
     setEditType("");
     setCustomType("");
+  };
+
+  const handleDelete = async (walletId: string) => {
+    if (!confirm("Are you sure you want to delete this wallet?")) {
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      await removeWallet(walletId);
+    } catch (error) {
+      console.error("Error deleting wallet:", error);
+      alert("Failed to delete wallet. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleComplete = () => {
@@ -286,7 +327,8 @@ export function WalletSetupStep({ onComplete, onBack }: WalletSetupStepProps) {
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() => removeWallet(wallet.id)}
+                          onClick={() => handleDelete(wallet.id)}
+                          disabled={isSubmitting}
                         >
                           <Trash2 className="h-3 w-3" />
                         </Button>

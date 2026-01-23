@@ -4,30 +4,35 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useStore } from "@/lib/store";
 import { formatCurrency, formatPercentage } from "@/lib/utils";
 import { calculateTeamCapital } from "@/lib/calculations/pnl";
-import { useGlobalPnL } from "@/hooks/useLaunchPnL";
+import { useStats } from "@/hooks/useStats";
 import { DollarSign, TrendingUp, Rocket, Loader2 } from "lucide-react";
 
 export function OverviewCards() {
-  const launches = useStore((state) => state.launches);
-  const wallets = useStore((state) => state.wallets);
   const teamMembers = useStore((state) => state.teamMembers);
   const solPriceUSD = useStore((state) => state.solPriceUSD);
 
-  // Fetch real P&L data
-  const { data: globalPnLData, isLoading } = useGlobalPnL(launches, wallets);
+  // Fetch stats from Supabase (includes P&L from snapshots)
+  const { data: statsData, isLoading } = useStats();
 
   const hasTeam = teamMembers.length > 0;
   const teamCapitalUSD = hasTeam ? calculateTeamCapital(teamMembers, solPriceUSD) : 0;
   const teamCapitalSOL = teamMembers.reduce((sum, m) => sum + m.capital, 0);
 
-  const activeLaunches = launches.filter(l => l.status === 'active').length;
-  const closedLaunches = launches.filter(l => l.status === 'closed').length;
-  const totalLaunches = launches.length;
+  const teamStats = statsData?.teamStats;
+  const activeLaunches = teamStats?.active_launches_count || 0;
+  const closedLaunches = teamStats?.closed_launches_count || 0;
+  const totalLaunches = teamStats?.total_launches_count || 0;
 
-  // Use real data or show 0 while loading
-  const totalPnLSOL = globalPnLData?.totalPnL || 0;
-  const totalPnLPercentage = globalPnLData?.totalPnLPercentage || 0;
-  const currentValueSOL = globalPnLData?.totalCurrentValueSOL || 0;
+  // Use stats from Supabase snapshots
+  const totalPnLSOL = teamStats?.total_pnl || 0;
+  const totalDeployed = teamStats?.total_deployed || 0;
+  const totalPnLPercentage = totalDeployed > 0 
+    ? (totalPnLSOL / totalDeployed) * 100 
+    : 0;
+  const currentValueSOL = totalDeployed;
+  const roiMultiple = totalDeployed > 0
+    ? (totalPnLSOL + totalDeployed) / totalDeployed
+    : 0;
 
   return (
     <div className="grid gap-4 md:grid-cols-3">
@@ -93,7 +98,7 @@ export function OverviewCards() {
                   totalPnLSOL >= 0 ? "text-green-500" : "text-red-500"
                 }`}
               >
-                {formatPercentage(totalPnLPercentage)} | {globalPnLData?.roiMultiple.toFixed(2)}x ROI
+                {formatPercentage(totalPnLPercentage)} | {roiMultiple.toFixed(2)}x ROI
               </p>
             </>
           )}

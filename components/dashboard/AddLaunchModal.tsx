@@ -14,7 +14,6 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useStore } from "@/lib/store";
 import { getTokenMetadata } from "@/lib/pricing/dexscreener";
-import type { Launch } from "@/types";
 import { Loader2 } from "lucide-react";
 
 interface AddLaunchModalProps {
@@ -23,7 +22,7 @@ interface AddLaunchModalProps {
 }
 
 export function AddLaunchModal({ open, onClose }: AddLaunchModalProps) {
-  const { wallets, addLaunch } = useStore();
+  const { wallets, addLaunch, loadLaunches } = useStore();
   const [tokenContract, setTokenContract] = useState("");
   const [selectedWallets, setSelectedWallets] = useState<Set<string>>(
     new Set(wallets.map((w) => w.id)) // Default: select all wallets
@@ -45,8 +44,7 @@ export function AddLaunchModal({ open, onClose }: AddLaunchModalProps) {
       console.log("🔍 Fetching token metadata from DexScreener...");
       const metadata = await getTokenMetadata(tokenContract.trim());
 
-      const launch: Launch = {
-        id: crypto.randomUUID(),
+      await addLaunch({
         tokenContract: tokenContract.trim(),
         tokenTicker: metadata?.symbol || 'UNKNOWN',
         tokenName: metadata?.name || tokenContract.trim().slice(0, 8) + '...',
@@ -54,18 +52,21 @@ export function AddLaunchModal({ open, onClose }: AddLaunchModalProps) {
         walletIds: Array.from(selectedWallets),
         launchedAt: new Date(), // Automatic timestamp - NOW
         status: "active",
-      };
+      });
 
-      console.log("✅ Launch created:", launch);
-      addLaunch(launch);
+      console.log("✅ Launch created");
+      
+      // Reload launches to get the new one
+      await loadLaunches();
+      
       handleClose();
+      setIsSubmitting(false);
     } catch (error) {
       console.error("❌ Error adding launch:", error);
       alert("Failed to fetch token metadata. The launch will be created with default name.");
       
       // Create launch anyway with fallback data
-      const launch: Launch = {
-        id: crypto.randomUUID(),
+      await addLaunch({
         tokenContract: tokenContract.trim(),
         tokenTicker: 'UNKNOWN',
         tokenName: tokenContract.trim().slice(0, 8) + '...',
@@ -73,9 +74,11 @@ export function AddLaunchModal({ open, onClose }: AddLaunchModalProps) {
         walletIds: Array.from(selectedWallets),
         launchedAt: new Date(),
         status: "active",
-      };
+      });
       
-      addLaunch(launch);
+      // Reload launches
+      await loadLaunches();
+      
       handleClose();
       setIsSubmitting(false);
     }

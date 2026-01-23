@@ -1,13 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Plus, X } from "lucide-react";
 import { useStore } from "@/lib/store";
-import type { TeamMember } from "@/types";
 
 interface TeamSetupStepProps {
   onNext: () => void;
@@ -21,10 +20,29 @@ interface TeamMemberForm {
 }
 
 export function TeamSetupStep({ onNext, onSkip }: TeamSetupStepProps) {
-  const { addTeamMember, solPriceUSD } = useStore();
+  const { addTeamMember, loadTeamMembers, teamMembers, solPriceUSD } = useStore();
   const [members, setMembers] = useState<TeamMemberForm[]>([
     { id: crypto.randomUUID(), name: "", capital: "" }
   ]);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Load existing team members on mount
+  useEffect(() => {
+    loadTeamMembers();
+  }, [loadTeamMembers]);
+
+  // Pre-fill form with existing team members
+  useEffect(() => {
+    if (teamMembers.length > 0) {
+      setMembers(
+        teamMembers.map((m) => ({
+          id: m.id,
+          name: m.name,
+          capital: m.capital.toString(),
+        }))
+      );
+    }
+  }, [teamMembers]);
 
   const addMemberField = () => {
     if (members.length >= 10) {
@@ -53,7 +71,7 @@ export function TeamSetupStep({ onNext, onSkip }: TeamSetupStepProps) {
     }, 0);
   };
 
-  const handleContinue = () => {
+  const handleContinue = async () => {
     // Validate and save team members
     const validMembers = members.filter(m => {
       const capital = parseFloat(m.capital);
@@ -65,17 +83,27 @@ export function TeamSetupStep({ onNext, onSkip }: TeamSetupStepProps) {
       return;
     }
 
-    // Save to store
-    validMembers.forEach(m => {
-      const teamMember: TeamMember = {
-        id: crypto.randomUUID(),
-        name: m.name.trim(),
-        capital: parseFloat(m.capital)
-      };
-      addTeamMember(teamMember);
-    });
+    setIsSubmitting(true);
 
-    onNext();
+    try {
+      // Save to Supabase via API
+      for (const m of validMembers) {
+        // Only add if it's a new member (doesn't have an ID from existing data)
+        if (!m.id || !teamMembers.find(tm => tm.id === m.id)) {
+          await addTeamMember({
+            name: m.name.trim(),
+            capital: parseFloat(m.capital),
+          });
+        }
+      }
+
+      onNext();
+    } catch (error) {
+      console.error("Error saving team members:", error);
+      alert("Failed to save team members. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const totalSOL = calculateTotal();
@@ -180,8 +208,8 @@ export function TeamSetupStep({ onNext, onSkip }: TeamSetupStepProps) {
         <Button type="button" variant="outline" onClick={onSkip} size="lg">
           Skip This Step
         </Button>
-        <Button onClick={handleContinue} size="lg">
-          Continue to Wallets
+        <Button onClick={handleContinue} size="lg" disabled={isSubmitting}>
+          {isSubmitting ? "Saving..." : "Continue to Wallets"}
         </Button>
       </div>
     </div>
