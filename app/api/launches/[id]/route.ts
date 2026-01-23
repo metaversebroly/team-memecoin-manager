@@ -191,29 +191,107 @@ export async function PUT(
   }
 }
 
-// DELETE /api/launches/[id] - Soft delete a launch
+// DELETE /api/launches/[id] - Soft delete or hard delete a launch
 export async function DELETE(
   request: NextRequest,
   { params }: { params: { id: string } }
 ) {
   try {
     const { id } = params;
-
-    // Soft delete (set deleted_at)
-    const { error } = await supabaseAdmin
-      .from("launches")
-      .update({ deleted_at: new Date().toISOString() })
-      .eq("id", id)
-      .is("deleted_at", null);
-
-    if (error) {
-      if (error.code === "PGRST116") {
-        return NextResponse.json({ error: "Launch not found" }, { status: 404 });
+    console.log(`🗑️ DELETE request for launch: ${id}`);
+    
+    // Parse request body to check if keepStats is provided
+    let keepStats = true; // Default: soft delete (keep stats)
+    try {
+      const contentType = request.headers.get("content-type");
+      if (contentType?.includes("application/json")) {
+        const body = await request.json();
+        console.log(`📦 Request body:`, body);
+        keepStats = body.keepStats !== undefined ? body.keepStats : true;
       }
-      throw error;
+    } catch (error) {
+      console.log(`⚠️ No body or failed to parse body, using default keepStats=true`);
+      // No body provided, use default
     }
+    
+    console.log(`🔧 Delete mode: ${keepStats ? "soft delete (keep stats)" : "hard delete"}`);
 
-    return NextResponse.json({ success: true, message: "Launch deleted" });
+    if (keepStats) {
+      // Soft delete (set deleted_at, keep P&L snapshots)
+      console.log(`🔄 Soft deleting launch ${id}...`);
+      const { data, error } = await supabaseAdmin
+        .from("launches")
+        .update({ deleted_at: new Date().toISOString() })
+        .eq("id", id)
+        .is("deleted_at", null)
+        .select();
+
+      if (error) {
+        console.error(`❌ Error soft deleting launch:`, error);
+        if (error.code === "PGRST116") {
+          return NextResponse.json({ error: "Launch not found" }, { status: 404 });
+        }
+        throw error;
+      }
+
+      console.log(`✅ Launch soft deleted successfully`);
+      return NextResponse.json({ 
+        success: true, 
+        message: "Launch deleted (stats preserved)" 
+      });
+    } else {
+      // Hard delete (remove launch and all P&L snapshots)
+      console.log(`🗑️ Hard deleting launch ${id}...`);
+      
+      // First, delete all P&L snapshots for this launch
+      console.log(`  → Deleting P&L snapshots...`);
+      const { error: snapshotsError } = await supabaseAdmin
+        .from("pnl_snapshots")
+        .delete()
+        .eq("launch_id", id);
+
+      if (snapshotsError) {
+        console.warn("⚠️ Error deleting P&L snapshots:", snapshotsError);
+        // Continue anyway
+      } else {
+        console.log(`  ✅ P&L snapshots deleted`);
+      }
+
+      // Delete launch_wallets relationships
+      console.log(`  → Deleting launch_wallets relationships...`);
+      const { error: launchWalletsError } = await supabaseAdmin
+        .from("launch_wallets")
+        .delete()
+        .eq("launch_id", id);
+
+      if (launchWalletsError) {
+        console.warn("⚠️ Error deleting launch_wallets:", launchWalletsError);
+        // Continue anyway
+      } else {
+        console.log(`  ✅ Launch wallets relationships deleted`);
+      }
+
+      // Finally, delete the launch itself
+      console.log(`  → Deleting launch...`);
+      const { error: launchError } = await supabaseAdmin
+        .from("launches")
+        .delete()
+        .eq("id", id);
+
+      if (launchError) {
+        console.error(`❌ Error deleting launch:`, launchError);
+        if (launchError.code === "PGRST116") {
+          return NextResponse.json({ error: "Launch not found" }, { status: 404 });
+        }
+        throw launchError;
+      }
+
+      console.log(`✅ Launch hard deleted successfully`);
+      return NextResponse.json({ 
+        success: true, 
+        message: "Launch and all stats permanently deleted" 
+      });
+    }
   } catch (error: any) {
     console.error("Error deleting launch:", error);
     return NextResponse.json(

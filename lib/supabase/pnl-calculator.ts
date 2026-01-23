@@ -10,15 +10,33 @@ type PnLSnapshotInsert = Database["public"]["Tables"]["pnl_snapshots"]["Insert"]
 
 /**
  * Calculate and save P&L snapshot for a single launch-wallet pair
+ * Skips recalculation if a recent snapshot exists (within 5 minutes)
  */
 export async function calculateAndSaveWalletPnL(
   launchId: string,
   walletId: string,
   walletAddress: string,
-  tokenContract: string
+  tokenContract: string,
+  skipIfRecent: boolean = true
 ): Promise<void> {
   try {
-    // Get prices
+    // Check if recent snapshot exists (within 5 minutes)
+    if (skipIfRecent) {
+      const { getLatestPnLSnapshot } = await import("./queries");
+      const latestSnapshot = await getLatestPnLSnapshot(launchId, walletId);
+      
+      if (latestSnapshot) {
+        const snapshotAge = Date.now() - new Date(latestSnapshot.calculated_at).getTime();
+        const FIVE_MINUTES = 5 * 60 * 1000;
+        
+        if (snapshotAge < FIVE_MINUTES) {
+          console.log(`⏭️ Skipping P&L calculation for launch ${launchId}, wallet ${walletId} (recent snapshot exists)`);
+          return; // Skip recalculation
+        }
+      }
+    }
+
+    // Get prices (will use cache if available)
     const [tokenPriceUSD, solPriceUSD] = await Promise.all([
       getTokenPrice(tokenContract),
       getSolPrice(),
@@ -95,6 +113,16 @@ export async function calculateAllLaunchesPnL(): Promise<{
     let successCount = 0;
     let errorCount = 0;
 
+    // Batch fetch token prices for all launches (optimization)
+    const uniqueTokenContracts = [...new Set(activeLaunches.map(l => l.token_contract))];
+    console.log(`📊 Fetching prices for ${uniqueTokenContracts.length} unique tokens...`);
+    
+    // Pre-fetch token prices (will use cache)
+    const tokenPricePromises = uniqueTokenContracts.map(contract => 
+      getTokenPrice(contract).catch(() => 0)
+    );
+    await Promise.all(tokenPricePromises);
+
     // Process each launch
     for (const launch of activeLaunches) {
       try {
@@ -106,13 +134,14 @@ export async function calculateAllLaunchesPnL(): Promise<{
           continue;
         }
 
-        // Calculate P&L for each wallet
+        // Calculate P&L for each wallet (parallel processing)
         const walletPromises = wallets.map((wallet) =>
           calculateAndSaveWalletPnL(
             launch.id,
             wallet.id,
             wallet.address,
-            launch.token_contract
+            launch.token_contract,
+            true // Skip if recent snapshot exists
           ).catch((error) => {
             console.error(
               `Error calculating P&L for wallet ${wallet.id}:`,

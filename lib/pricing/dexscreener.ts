@@ -1,6 +1,10 @@
 // DexScreener API Client
 // Free API for Solana token prices and metadata - No auth required
 
+// Cache for token prices (5 minutes)
+const tokenPriceCache = new Map<string, { price: number; timestamp: number }>();
+const TOKEN_PRICE_CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
+
 interface DexScreenerPair {
   chainId: string;
   dexId: string;
@@ -41,8 +45,15 @@ interface DexScreenerResponse {
 /**
  * Get token price in USD from DexScreener
  * Returns price from highest liquidity pair
+ * Uses cache to avoid excessive API calls
  */
 export async function getTokenPrice(mintAddress: string): Promise<number> {
+  // Check cache first
+  const cached = tokenPriceCache.get(mintAddress);
+  if (cached && Date.now() - cached.timestamp < TOKEN_PRICE_CACHE_DURATION) {
+    return cached.price;
+  }
+
   try {
     const url = `https://api.dexscreener.com/latest/dex/tokens/${mintAddress}`;
     
@@ -50,14 +61,14 @@ export async function getTokenPrice(mintAddress: string): Promise<number> {
     
     if (!response.ok) {
       console.warn(`⚠️ DexScreener API error: ${response.statusText}`);
-      return 0;
+      return cached?.price || 0; // Return cached value if available
     }
     
     const data: DexScreenerResponse = await response.json();
     
     if (!data.pairs || data.pairs.length === 0) {
       console.warn(`⚠️ No trading pairs found for token: ${mintAddress}`);
-      return 0;
+      return cached?.price || 0; // Return cached value if available
     }
     
     // Get highest liquidity pair (most accurate price)
@@ -69,15 +80,21 @@ export async function getTokenPrice(mintAddress: string): Promise<number> {
     
     if (isNaN(price)) {
       console.warn(`⚠️ Invalid price for token: ${mintAddress}`);
-      return 0;
+      return cached?.price || 0; // Return cached value if available
     }
+    
+    // Update cache
+    tokenPriceCache.set(mintAddress, {
+      price,
+      timestamp: Date.now(),
+    });
     
     console.log(`💰 Token price: $${price.toFixed(8)} (Liquidity: $${bestPair.liquidity?.usd?.toLocaleString() || 0})`);
     
     return price;
   } catch (error) {
     console.error(`❌ Error fetching token price from DexScreener:`, error);
-    return 0;
+    return cached?.price || 0; // Return cached value if available
   }
 }
 
@@ -137,19 +154,34 @@ export async function getMultipleTokenPrices(
   return priceMap;
 }
 
+// Cache for SOL price (5 minutes)
+let solPriceCache: { price: number; timestamp: number } | null = null;
+const SOL_PRICE_CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
+const FALLBACK_SOL_PRICE = 178; // Fallback if API fails
+
 /**
  * Get SOL price in USD
  * Fetches dynamically from DexScreener using WSOL mint
+ * Uses cache to avoid excessive API calls
  * Falls back to hardcoded value if API fails
  */
 export async function getSolPrice(): Promise<number> {
   const WSOL_MINT = "So11111111111111111111111111111111111111112"; // Wrapped SOL
-  const FALLBACK_SOL_PRICE = 178; // Fallback if API fails
+  
+  // Check cache first
+  if (solPriceCache && Date.now() - solPriceCache.timestamp < SOL_PRICE_CACHE_DURATION) {
+    return solPriceCache.price;
+  }
   
   try {
     const price = await getTokenPrice(WSOL_MINT);
     
     if (price > 0) {
+      // Update cache
+      solPriceCache = {
+        price,
+        timestamp: Date.now(),
+      };
       console.log(`💰 SOL price: $${price.toFixed(2)}`);
       return price;
     }

@@ -14,7 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useStore } from "@/lib/store";
 import { getTokenMetadata } from "@/lib/pricing/dexscreener";
-import { Loader2 } from "lucide-react";
+import { useToast } from "@/hooks/useToast";
 
 interface AddLaunchModalProps {
   open: boolean;
@@ -23,6 +23,7 @@ interface AddLaunchModalProps {
 
 export function AddLaunchModal({ open, onClose }: AddLaunchModalProps) {
   const { wallets, addLaunch, loadLaunches } = useStore();
+  const { toast } = useToast();
   const [tokenContract, setTokenContract] = useState("");
   const [selectedWallets, setSelectedWallets] = useState<Set<string>>(
     new Set(wallets.map((w) => w.id)) // Default: select all wallets
@@ -33,7 +34,11 @@ export function AddLaunchModal({ open, onClose }: AddLaunchModalProps) {
     e.preventDefault();
 
     if (!tokenContract || selectedWallets.size === 0) {
-      alert("Please enter token contract and select at least one wallet");
+      toast({
+        title: "Validation Error",
+        description: "Please enter token contract and select at least one wallet",
+        variant: "error",
+      });
       return;
     }
 
@@ -44,6 +49,7 @@ export function AddLaunchModal({ open, onClose }: AddLaunchModalProps) {
       console.log("🔍 Fetching token metadata from DexScreener...");
       const metadata = await getTokenMetadata(tokenContract.trim());
 
+      // Optimistic update: launch will appear immediately
       await addLaunch({
         tokenContract: tokenContract.trim(),
         tokenTicker: metadata?.symbol || 'UNKNOWN',
@@ -52,20 +58,28 @@ export function AddLaunchModal({ open, onClose }: AddLaunchModalProps) {
         walletIds: Array.from(selectedWallets),
         launchedAt: new Date(), // Automatic timestamp - NOW
         status: "active",
-      });
+      }, true); // Enable optimistic update
 
       console.log("✅ Launch created");
       
-      // Reload launches to get the new one
-      await loadLaunches();
+      toast({
+        title: "Launch Added",
+        description: `Successfully added ${metadata?.symbol || 'token'} to tracking.`,
+        variant: "success",
+      });
       
+      // No need to reload - optimistic update already added it
       handleClose();
       setIsSubmitting(false);
     } catch (error) {
       console.error("❌ Error adding launch:", error);
-      alert("Failed to fetch token metadata. The launch will be created with default name.");
+      toast({
+        title: "Failed to Add Launch",
+        description: "Please check the token contract address and try again.",
+        variant: "error",
+      });
       
-      // Create launch anyway with fallback data
+      // Create launch anyway with fallback data (optimistic)
       await addLaunch({
         tokenContract: tokenContract.trim(),
         tokenTicker: 'UNKNOWN',
@@ -74,10 +88,13 @@ export function AddLaunchModal({ open, onClose }: AddLaunchModalProps) {
         walletIds: Array.from(selectedWallets),
         launchedAt: new Date(),
         status: "active",
-      });
+      }, true); // Enable optimistic update
       
-      // Reload launches
-      await loadLaunches();
+      toast({
+        title: "Launch Added",
+        description: "Launch added with default metadata. You can update it later.",
+        variant: "success",
+      });
       
       handleClose();
       setIsSubmitting(false);
@@ -180,14 +197,7 @@ export function AddLaunchModal({ open, onClose }: AddLaunchModalProps) {
               Cancel
             </Button>
             <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Adding...
-                </>
-              ) : (
-                'Add Launch'
-              )}
+              {isSubmitting ? "Adding..." : "Add Launch"}
             </Button>
           </div>
         </form>

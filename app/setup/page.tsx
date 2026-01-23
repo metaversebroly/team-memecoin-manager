@@ -1,14 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { TrendingUp } from "lucide-react";
 import { TeamSetupStep } from "@/components/setup/TeamSetupStep";
 import { WalletSetupStep } from "@/components/setup/WalletSetupStep";
+import { useStore } from "@/lib/store";
 
 export default function SetupPage() {
   const router = useRouter();
+  const { loadSolPrice } = useStore();
   const [currentStep, setCurrentStep] = useState<"team" | "wallets">("team");
+
+  // Load SOL price on mount
+  useEffect(() => {
+    loadSolPrice();
+  }, [loadSolPrice]);
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-background to-secondary/20">

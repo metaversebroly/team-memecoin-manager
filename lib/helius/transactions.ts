@@ -11,27 +11,46 @@ export class HeliusTransactionParser {
 
   /**
    * Fetch transactions for a wallet
+   * Includes retry logic with exponential backoff
    */
   async getWalletTransactions(
     walletAddress: string,
-    beforeSignature?: string
+    beforeSignature?: string,
+    retries: number = 2
   ): Promise<HeliusTransaction[]> {
     const url = `${HELIUS_BASE_URL}/v0/addresses/${walletAddress}/transactions?api-key=${this.apiKey}${
       beforeSignature ? `&before=${beforeSignature}` : ''
     }`;
     
-    try {
-      const response = await fetch(url);
-      
-      if (!response.ok) {
-        throw new Error(`Helius API error: ${response.statusText}`);
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const response = await fetch(url);
+        
+        if (!response.ok) {
+          // Rate limit: wait longer before retry
+          if (response.status === 429 && attempt < retries) {
+            const delay = Math.pow(2, attempt) * 2000; // 2s, 4s, 8s
+            console.log(`⚠️ Rate limited, waiting ${delay}ms before retry...`);
+            await new Promise(resolve => setTimeout(resolve, delay));
+            continue;
+          }
+          throw new Error(`Helius API error: ${response.statusText}`);
+        }
+        
+        return await response.json();
+      } catch (error) {
+        if (attempt === retries) {
+          console.error(`❌ Error fetching transactions for ${walletAddress} after ${retries + 1} attempts:`, error);
+          return [];
+        }
+        
+        // Exponential backoff for other errors
+        const delay = Math.pow(2, attempt) * 1000; // 1s, 2s, 4s
+        await new Promise(resolve => setTimeout(resolve, delay));
       }
-      
-      return response.json();
-    } catch (error) {
-      console.error(`❌ Error fetching transactions for ${walletAddress}:`, error);
-      return [];
     }
+    
+    return [];
   }
 
   /**
@@ -123,14 +142,14 @@ export class HeliusTransactionParser {
 
   /**
    * Get ALL swaps for a wallet + token (handles pagination)
-   * Limited to 500 transactions max to avoid Helius rate limits (50 req/min)
+   * Limited to 100 transactions max to optimize performance and reduce Helius rate limits (50 req/min)
    * For bundle wallets with few transactions, this is more than enough.
    * Recent swaps are fetched first, so this limit covers most use cases.
    */
   async getAllSwaps(
     walletAddress: string,
     tokenMint: string,
-    maxTransactions: number = 500
+    maxTransactions: number = 100
   ): Promise<ParsedSwap[]> {
     let allSwaps: ParsedSwap[] = [];
     let beforeSignature: string | undefined;
