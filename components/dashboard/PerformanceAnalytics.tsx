@@ -1,10 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { useStats } from "@/hooks/useStats";
-import { Trophy, TrendingDown, Loader2 } from "lucide-react";
+import { Trophy, TrendingDown, Loader2, ChevronDown, ChevronUp } from "lucide-react";
 
 export function PerformanceAnalytics() {
+  const [isExpanded, setIsExpanded] = useState(false);
   const { data: statsData, isLoading } = useStats();
 
   const teamStats = statsData?.teamStats;
@@ -46,11 +49,54 @@ export function PerformanceAnalytics() {
   }
 
   return (
-    <Card className="border-2 border-border/50 bg-card/50 backdrop-blur-sm">
-      <CardHeader className="border-b border-border/40">
-        <CardTitle className="text-2xl">Performance Analytics</CardTitle>
+    <Card className="border border-indigo-500/20 bg-[#0f0f15]/80 backdrop-blur-xl">
+      <CardHeader className="border-b border-indigo-500/20 px-4 sm:px-6 py-3">
+        <div className="flex items-center justify-between">
+          <CardTitle className="text-lg sm:text-xl font-bold text-white">Performance Analytics</CardTitle>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setIsExpanded(!isExpanded)}
+            className="text-indigo-300 hover:text-white hover:bg-indigo-500/20"
+          >
+            {isExpanded ? (
+              <>
+                <ChevronUp className="h-4 w-4 mr-1" />
+                <span className="text-xs sm:text-sm">Collapse</span>
+              </>
+            ) : (
+              <>
+                <ChevronDown className="h-4 w-4 mr-1" />
+                <span className="text-xs sm:text-sm">Expand</span>
+              </>
+            )}
+          </Button>
+        </div>
+        
+        {/* Collapsed Summary */}
+        {!isExpanded && (
+          <div className="mt-3 flex items-center gap-4 text-sm">
+            <div className="flex items-center gap-2">
+              <Trophy className="h-4 w-4 text-green-400" />
+              <span className="text-white font-semibold">{winsCount}</span>
+              <span className="text-indigo-200/70">Wins</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <TrendingDown className="h-4 w-4 text-red-400" />
+              <span className="text-white font-semibold">{lossesCount}</span>
+              <span className="text-indigo-200/70">Losses</span>
+            </div>
+            {totalLaunchesWithPnL > 0 && (
+              <div className="text-indigo-200/70">
+                Win Rate: <span className="text-white font-semibold">{winPercentage.toFixed(1)}%</span>
+              </div>
+            )}
+          </div>
+        )}
       </CardHeader>
-      <CardContent className="px-4 sm:px-6 py-4 sm:py-6">
+      
+      {isExpanded && (
+        <CardContent className="px-4 sm:px-6 py-4 sm:py-6">
         <div className="grid gap-6 sm:gap-8 grid-cols-1 md:grid-cols-2">
           {/* Wins Section */}
           <div className="space-y-3 sm:space-y-4 p-4 sm:p-5 rounded-lg border border-green-500/20 bg-green-500/5">
@@ -139,7 +185,8 @@ export function PerformanceAnalytics() {
             No performance data yet. Add launches and calculate P&L to see analytics.
           </div>
         )}
-      </CardContent>
+        </CardContent>
+      )}
     </Card>
   );
 }

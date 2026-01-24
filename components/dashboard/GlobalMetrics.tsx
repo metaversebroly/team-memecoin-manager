@@ -67,228 +67,195 @@ export function GlobalMetrics() {
   const unrealizedPnLUSD = unrealizedPnL * solPriceUSD;
 
   return (
-    <div className="space-y-4 sm:space-y-6">
+    <div className="space-y-3 sm:space-y-4">
       {/* Team Capital & Win Rate - Top Section */}
-      <div className="grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2">
-        <Card className="p-4 sm:p-5 border border-indigo-500/20 bg-[#0f0f15]/80 backdrop-blur-xl hover:bg-[#151520] hover:border-indigo-500/40 transition-all group relative overflow-hidden">
+      <div className="grid gap-2 sm:gap-3 grid-cols-2 lg:grid-cols-4">
+        <Card className="p-3 sm:p-4 border border-indigo-500/20 bg-[#0f0f15]/80 backdrop-blur-xl hover:bg-[#151520] hover:border-indigo-500/40 transition-all group relative overflow-hidden">
           <div className="absolute inset-0 bg-gradient-to-br from-indigo-500/5 to-purple-500/5 opacity-0 group-hover:opacity-100 transition-opacity" />
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 px-0 pt-0 relative z-10">
-            <CardTitle className="text-xs sm:text-sm font-medium text-indigo-200/80">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 px-0 pt-0 relative z-10">
+            <CardTitle className="text-xs font-medium text-indigo-200/80">
               {hasTeam ? "Team Capital" : "Capital Deployed"}
             </CardTitle>
-            <div className="p-1.5 sm:p-2 rounded-lg bg-indigo-500/20">
-              <DollarSign className="h-3 w-3 sm:h-4 sm:w-4 text-indigo-400" />
+            <div className="p-1 rounded-lg bg-indigo-500/20">
+              <DollarSign className="h-3 w-3 text-indigo-400" />
             </div>
           </CardHeader>
-          <CardContent className="pt-2 px-0 pb-0 relative z-10">
+          <CardContent className="pt-1.5 px-0 pb-0 relative z-10">
             {isLoading ? (
               <MetricCardSkeleton />
             ) : hasTeam ? (
               <>
-                <div className="text-xl sm:text-2xl lg:text-3xl font-bold text-white mb-1">
+                <div className="text-lg sm:text-xl font-bold text-white mb-0.5">
                   {teamCapitalSOL.toFixed(2)} SOL
                 </div>
-                <p className="text-xs sm:text-sm text-indigo-200/60">
-                  {formatCurrency(teamCapitalUSD)} (Initial pool)
+                <p className="text-xs text-indigo-200/60">
+                  {formatCurrency(teamCapitalUSD)}
                 </p>
               </>
             ) : (
               <>
-                <div className="text-xl sm:text-2xl lg:text-3xl font-bold text-white mb-1">
+                <div className="text-lg sm:text-xl font-bold text-white mb-0.5">
                   {totalDeployed.toFixed(2)} SOL
                 </div>
-                <p className="text-xs sm:text-sm text-indigo-200/60">
-                  {formatCurrency(totalDeployed * solPriceUSD)} (In active launches)
+                <p className="text-xs text-indigo-200/60">
+                  {formatCurrency(totalDeployed * solPriceUSD)}
                 </p>
               </>
             )}
           </CardContent>
         </Card>
 
-        <Card className="p-4 sm:p-5 border border-indigo-500/20 bg-[#0f0f15]/80 backdrop-blur-xl hover:bg-[#151520] hover:border-indigo-500/40 transition-all group relative overflow-hidden">
+        <Card className="p-3 sm:p-4 border border-indigo-500/20 bg-[#0f0f15]/80 backdrop-blur-xl hover:bg-[#151520] hover:border-indigo-500/40 transition-all group relative overflow-hidden">
           <div className="absolute inset-0 bg-gradient-to-br from-purple-500/5 to-pink-500/5 opacity-0 group-hover:opacity-100 transition-opacity" />
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 px-0 pt-0 relative z-10">
-            <CardTitle className="text-xs sm:text-sm font-medium text-indigo-200/80">Win Rate</CardTitle>
-            <div className="p-1.5 sm:p-2 rounded-lg bg-purple-500/20">
-              <Target className="h-3 w-3 sm:h-4 sm:w-4 text-purple-400" />
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 px-0 pt-0 relative z-10">
+            <CardTitle className="text-xs font-medium text-indigo-200/80">Win Rate</CardTitle>
+            <div className="p-1 rounded-lg bg-purple-500/20">
+              <Target className="h-3 w-3 text-purple-400" />
             </div>
           </CardHeader>
-          <CardContent className="pt-2 px-0 pb-0 relative z-10">
+          <CardContent className="pt-1.5 px-0 pb-0 relative z-10">
             {isLoading ? (
               <MetricCardSkeleton />
             ) : (
               <>
-                <div className="text-xl sm:text-2xl lg:text-3xl font-bold bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-transparent mb-1">
+                <div className="text-lg sm:text-xl font-bold bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-transparent mb-0.5">
                   {winRate.toFixed(1)}%
                 </div>
-                <p className="text-xs sm:text-sm text-indigo-200/60">
-                  {winsCount} Wins | {lossesCount} Losses
+                <p className="text-xs text-indigo-200/60">
+                  {winsCount}W | {lossesCount}L
                 </p>
               </>
             )}
           </CardContent>
         </Card>
+
+        <Card className="p-3 sm:p-4 border border-indigo-500/20 bg-[#0f0f15]/80 backdrop-blur-xl hover:bg-[#151520] hover:border-indigo-500/40 transition-all group relative overflow-hidden">
+          <div className="absolute inset-0 bg-gradient-to-br from-blue-500/5 to-cyan-500/5 opacity-0 group-hover:opacity-100 transition-opacity" />
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 px-0 pt-0 relative z-10">
+            <CardTitle className="text-xs font-medium text-indigo-200/80">Total P&L</CardTitle>
+            <div className="p-1 rounded-lg bg-green-500/20">
+              <TrendingUp className="h-3 w-3 text-green-400" />
+            </div>
+          </CardHeader>
+          <CardContent className="pt-1.5 px-0 pb-0 relative z-10">
+            {isLoading ? (
+              <MetricCardSkeleton />
+            ) : (
+              <>
+                <div
+                  className={`text-lg sm:text-xl font-bold mb-0.5 ${
+                    totalPnLSOL >= 0 ? "text-green-400" : "text-red-400"
+                  }`}
+                >
+                  {totalPnLSOL >= 0 ? '+' : ''}{totalPnLSOL.toFixed(2)} SOL
+                </div>
+                <p className="text-xs text-indigo-200/60">
+                  {formatPercentage(totalPnLPercentage)} | {roiMultiple.toFixed(2)}x
+                </p>
+              </>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="p-3 sm:p-4 border border-indigo-500/20 bg-[#0f0f15]/80 backdrop-blur-xl hover:bg-[#151520] hover:border-indigo-500/40 transition-all group relative overflow-hidden">
+          <div className="absolute inset-0 bg-gradient-to-br from-yellow-500/5 to-orange-500/5 opacity-0 group-hover:opacity-100 transition-opacity" />
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 px-0 pt-0 relative z-10">
+            <CardTitle className="text-xs font-medium text-indigo-200/80">Best Launch</CardTitle>
+            <div className="p-1 rounded-lg bg-yellow-500/20">
+              <Trophy className="h-3 w-3 text-yellow-400" />
+            </div>
+          </CardHeader>
+          <CardContent className="pt-1.5 px-0 pb-0 relative z-10">
+            {isLoading ? (
+              <MetricCardSkeleton />
+            ) : bestLaunch ? (
+              <>
+                <div className="text-sm sm:text-base font-bold truncate text-white mb-0.5">
+                  {bestLaunchName}
+                </div>
+                <p
+                  className={`text-xs ${
+                    bestLaunchPnL >= 0 ? "text-green-400" : "text-red-400"
+                  }`}
+                >
+                  {bestLaunchPnL >= 0 ? '+' : ''}{bestLaunchPnL.toFixed(4)} SOL
+                </p>
+              </>
+            ) : (
+              <div className="text-xs text-indigo-200/60">N/A</div>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
-      {/* Top Cards: Capital & Performance */}
-      <div>
-        <h2 className="text-base sm:text-lg font-semibold mb-3 sm:mb-4 text-white px-1">Capital & Performance</h2>
-        <div className="grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
-          <Card className="p-4 sm:p-5 border border-indigo-500/20 bg-[#0f0f15]/80 backdrop-blur-xl hover:bg-[#151520] hover:border-indigo-500/40 transition-all group relative overflow-hidden">
-            <div className="absolute inset-0 bg-gradient-to-br from-blue-500/5 to-cyan-500/5 opacity-0 group-hover:opacity-100 transition-opacity" />
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 px-0 pt-0 relative z-10">
-              <CardTitle className="text-xs sm:text-sm font-medium text-indigo-200/80">Total Deployed</CardTitle>
-              <div className="p-1.5 sm:p-2 rounded-lg bg-blue-500/20">
-                <BarChart3 className="h-3 w-3 sm:h-4 sm:w-4 text-blue-400" />
-              </div>
-            </CardHeader>
-            <CardContent className="pt-2 px-0 pb-0 relative z-10">
-              {isLoading ? (
-                <MetricCardSkeleton />
-              ) : (
-                <>
-                  <div className="text-xl sm:text-2xl lg:text-3xl font-bold text-white mb-1">
-                    {totalDeployed.toFixed(2)} SOL
-                  </div>
-                  <p className="text-xs sm:text-sm text-indigo-200/60">
-                    {formatCurrency(totalDeployed * solPriceUSD)}
-                  </p>
-                </>
-              )}
-            </CardContent>
-          </Card>
+      {/* Second Row: Activity & Success - Compact */}
+      <div className="grid gap-2 sm:gap-3 grid-cols-2 lg:grid-cols-3">
+        <Card className="p-3 sm:p-4 border border-indigo-500/20 bg-[#0f0f15]/80 backdrop-blur-xl hover:bg-[#151520] hover:border-indigo-500/40 transition-all group relative overflow-hidden">
+          <div className="absolute inset-0 bg-gradient-to-br from-indigo-500/5 to-purple-500/5 opacity-0 group-hover:opacity-100 transition-opacity" />
+          <CardHeader className="flex flex-row items-center justify-center space-y-0 pb-1.5 px-0 pt-0 relative z-10">
+            <CardTitle className="text-xs font-medium text-indigo-200/80">Launches</CardTitle>
+          </CardHeader>
+          <CardContent className="pt-1.5 px-0 pb-0 text-center relative z-10">
+            {isLoading ? (
+              <MetricCardSkeleton />
+            ) : (
+              <>
+                <div className="text-lg sm:text-xl font-bold text-white mb-0.5">{activeLaunches} Active</div>
+                <p className="text-xs text-indigo-200/60">
+                  {totalLaunches} Total | {closedLaunches} Closed
+                </p>
+              </>
+            )}
+          </CardContent>
+        </Card>
 
-          <Card className="p-4 sm:p-5 border border-indigo-500/20 bg-[#0f0f15]/80 backdrop-blur-xl hover:bg-[#151520] hover:border-indigo-500/40 transition-all group relative overflow-hidden">
-            <div className="absolute inset-0 bg-gradient-to-br from-green-500/5 to-emerald-500/5 opacity-0 group-hover:opacity-100 transition-opacity" />
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 px-0 pt-0 relative z-10">
-              <CardTitle className="text-xs sm:text-sm font-medium text-indigo-200/80">Total P&L</CardTitle>
-              <div className="p-1.5 sm:p-2 rounded-lg bg-green-500/20">
-                <TrendingUp className="h-3 w-3 sm:h-4 sm:w-4 text-green-400" />
-              </div>
-            </CardHeader>
-            <CardContent className="pt-2 px-0 pb-0 relative z-10">
-              {isLoading ? (
-                <MetricCardSkeleton />
-              ) : (
-                <>
-                  <div
-                    className={`text-xl sm:text-2xl lg:text-3xl font-bold mb-1 ${
-                      totalPnLSOL >= 0 ? "text-green-400" : "text-red-400"
-                    }`}
-                  >
-                    {totalPnLSOL >= 0 ? '+' : ''}{totalPnLSOL.toFixed(2)} SOL
-                  </div>
-                  <p className="text-xs sm:text-sm text-indigo-200/60">
-                    {formatCurrency(totalPnLUSD)} | {formatPercentage(totalPnLPercentage)} | {roiMultiple.toFixed(2)}x ROI
-                  </p>
-                </>
-              )}
-            </CardContent>
-          </Card>
+        <Card className="p-3 sm:p-4 border border-indigo-500/20 bg-[#0f0f15]/80 backdrop-blur-xl hover:bg-[#151520] hover:border-indigo-500/40 transition-all group relative overflow-hidden">
+          <div className="absolute inset-0 bg-gradient-to-br from-green-500/5 to-emerald-500/5 opacity-0 group-hover:opacity-100 transition-opacity" />
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 px-0 pt-0 relative z-10">
+            <CardTitle className="text-xs font-medium text-indigo-200/80">Realized</CardTitle>
+            <div className="p-1 rounded-lg bg-green-500/20">
+              <ArrowUpRight className="h-3 w-3 text-green-400" />
+            </div>
+          </CardHeader>
+          <CardContent className="pt-1.5 px-0 pb-0 relative z-10">
+            {isLoading ? (
+              <MetricCardSkeleton />
+            ) : (
+              <>
+                <div className={`text-lg sm:text-xl font-bold mb-0.5 ${realizedPnL >= 0 ? "text-green-400" : "text-red-400"}`}>
+                  {realizedPnL >= 0 ? '+' : ''}{realizedPnL.toFixed(4)} SOL
+                </div>
+                <p className="text-xs text-indigo-200/60">
+                  {formatCurrency(realizedPnLUSD)}
+                </p>
+              </>
+            )}
+          </CardContent>
+        </Card>
 
-          <Card className="p-4 sm:p-5 border border-indigo-500/20 bg-[#0f0f15]/80 backdrop-blur-xl hover:bg-[#151520] hover:border-indigo-500/40 transition-all group relative overflow-hidden">
-            <div className="absolute inset-0 bg-gradient-to-br from-yellow-500/5 to-orange-500/5 opacity-0 group-hover:opacity-100 transition-opacity" />
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 px-0 pt-0 relative z-10">
-              <CardTitle className="text-xs sm:text-sm font-medium text-indigo-200/80">Best Launch</CardTitle>
-              <div className="p-1.5 sm:p-2 rounded-lg bg-yellow-500/20">
-                <Trophy className="h-3 w-3 sm:h-4 sm:w-4 text-yellow-400" />
-              </div>
-            </CardHeader>
-            <CardContent className="pt-2 px-0 pb-0 relative z-10">
-              {isLoading ? (
-                <MetricCardSkeleton />
-              ) : bestLaunch ? (
-                <>
-                  <div className="text-base sm:text-lg lg:text-xl font-bold truncate text-white mb-1">
-                    {bestLaunchName}
-                  </div>
-                  <p
-                    className={`text-xs sm:text-sm ${
-                      bestLaunchPnL >= 0 ? "text-green-400" : "text-red-400"
-                    }`}
-                  >
-                    {bestLaunchPnL >= 0 ? '+' : ''}{bestLaunchPnL.toFixed(4)} SOL
-                  </p>
-                </>
-              ) : (
-                <div className="text-xs sm:text-sm text-indigo-200/60">No launches yet</div>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      </div>
-
-      {/* Activity & Success */}
-      <div>
-        <h2 className="text-base sm:text-lg font-semibold mb-3 sm:mb-4 text-white px-1">Activity & Success</h2>
-        <div className="grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
-          <Card className="p-4 sm:p-5 border border-indigo-500/20 bg-[#0f0f15]/80 backdrop-blur-xl hover:bg-[#151520] hover:border-indigo-500/40 transition-all group relative overflow-hidden">
-            <div className="absolute inset-0 bg-gradient-to-br from-indigo-500/5 to-purple-500/5 opacity-0 group-hover:opacity-100 transition-opacity" />
-            <CardHeader className="flex flex-row items-center justify-center space-y-0 pb-2 px-0 pt-0 relative z-10">
-              <CardTitle className="text-xs sm:text-sm font-medium text-indigo-200/80">Launches</CardTitle>
-            </CardHeader>
-            <CardContent className="pt-2 px-0 pb-0 text-center relative z-10">
-              {isLoading ? (
-                <MetricCardSkeleton />
-              ) : (
-                <>
-                  <div className="text-xl sm:text-2xl lg:text-3xl font-bold text-white mb-1">{activeLaunches} Active</div>
-                  <p className="text-xs sm:text-sm text-indigo-200/60">
-                    {totalLaunches} Total | {closedLaunches} Closed
-                  </p>
-                </>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className="p-4 sm:p-5 border border-indigo-500/20 bg-[#0f0f15]/80 backdrop-blur-xl hover:bg-[#151520] hover:border-indigo-500/40 transition-all group relative overflow-hidden">
-            <div className="absolute inset-0 bg-gradient-to-br from-green-500/5 to-emerald-500/5 opacity-0 group-hover:opacity-100 transition-opacity" />
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 px-0 pt-0 relative z-10">
-              <CardTitle className="text-xs sm:text-sm font-medium text-indigo-200/80">Realized Gains</CardTitle>
-              <div className="p-1.5 sm:p-2 rounded-lg bg-green-500/20">
-                <ArrowUpRight className="h-3 w-3 sm:h-4 sm:w-4 text-green-400" />
-              </div>
-            </CardHeader>
-            <CardContent className="pt-2 px-0 pb-0 relative z-10">
-              {isLoading ? (
-                <MetricCardSkeleton />
-              ) : (
-                <>
-                  <div className={`text-xl sm:text-2xl lg:text-3xl font-bold mb-1 ${realizedPnL >= 0 ? "text-green-400" : "text-red-400"}`}>
-                    {realizedPnL >= 0 ? '+' : ''}{realizedPnL.toFixed(4)} SOL
-                  </div>
-                  <p className="text-xs sm:text-sm text-indigo-200/60">
-                    {formatCurrency(realizedPnLUSD)}
-                  </p>
-                </>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className="p-4 sm:p-5 border border-indigo-500/20 bg-[#0f0f15]/80 backdrop-blur-xl hover:bg-[#151520] hover:border-indigo-500/40 transition-all group relative overflow-hidden">
-            <div className="absolute inset-0 bg-gradient-to-br from-blue-500/5 to-cyan-500/5 opacity-0 group-hover:opacity-100 transition-opacity" />
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 px-0 pt-0 relative z-10">
-              <CardTitle className="text-xs sm:text-sm font-medium text-indigo-200/80">Unrealized Gains</CardTitle>
-              <div className="p-1.5 sm:p-2 rounded-lg bg-blue-500/20">
-                <ArrowDownRight className="h-3 w-3 sm:h-4 sm:w-4 text-blue-400" />
-              </div>
-            </CardHeader>
-            <CardContent className="pt-2 px-0 pb-0 relative z-10">
-              {isLoading ? (
-                <MetricCardSkeleton />
-              ) : (
-                <>
-                  <div className={`text-xl sm:text-2xl lg:text-3xl font-bold mb-1 ${unrealizedPnL >= 0 ? "text-green-400" : "text-red-400"}`}>
-                    {unrealizedPnL >= 0 ? '+' : ''}{unrealizedPnL.toFixed(4)} SOL
-                  </div>
-                  <p className="text-xs sm:text-sm text-indigo-200/60">
-                    {formatCurrency(unrealizedPnLUSD)}
-                  </p>
-                </>
-              )}
-            </CardContent>
-          </Card>
-        </div>
+        <Card className="p-3 sm:p-4 border border-indigo-500/20 bg-[#0f0f15]/80 backdrop-blur-xl hover:bg-[#151520] hover:border-indigo-500/40 transition-all group relative overflow-hidden col-span-2 lg:col-span-1">
+          <div className="absolute inset-0 bg-gradient-to-br from-blue-500/5 to-cyan-500/5 opacity-0 group-hover:opacity-100 transition-opacity" />
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 px-0 pt-0 relative z-10">
+            <CardTitle className="text-xs font-medium text-indigo-200/80">Unrealized</CardTitle>
+            <div className="p-1 rounded-lg bg-blue-500/20">
+              <ArrowDownRight className="h-3 w-3 text-blue-400" />
+            </div>
+          </CardHeader>
+          <CardContent className="pt-1.5 px-0 pb-0 relative z-10">
+            {isLoading ? (
+              <MetricCardSkeleton />
+            ) : (
+              <>
+                <div className={`text-lg sm:text-xl font-bold mb-0.5 ${unrealizedPnL >= 0 ? "text-green-400" : "text-red-400"}`}>
+                  {unrealizedPnL >= 0 ? '+' : ''}{unrealizedPnL.toFixed(4)} SOL
+                </div>
+                <p className="text-xs text-indigo-200/60">
+                  {formatCurrency(unrealizedPnLUSD)}
+                </p>
+              </>
+            )}
+          </CardContent>
+        </Card>
       </div>
     </div>
   );
