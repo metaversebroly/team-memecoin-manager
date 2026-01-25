@@ -17,11 +17,13 @@ export async function calculateAndSaveWalletPnL(
   walletId: string,
   walletAddress: string,
   tokenContract: string,
+  teamId: string,
   skipIfRecent: boolean = true
 ): Promise<void> {
   try {
     // Check if recent snapshot exists (within 5 minutes)
-    if (skipIfRecent) {
+    // TEMPORARY: Disabled skipIfRecent to force recalculation for debugging
+    if (false && skipIfRecent) {
       const { getLatestPnLSnapshot } = await import("./queries");
       const latestSnapshot = await getLatestPnLSnapshot(launchId, walletId);
       
@@ -51,17 +53,37 @@ export async function calculateAndSaveWalletPnL(
     };
 
     // Calculate P&L
+    console.log(`💰 Calculating P&L for wallet ${walletAddress} on token ${tokenContract}`);
     const walletPnL = await calculateWalletPnL(
       wallet,
       tokenContract,
       tokenPriceUSD,
       solPriceUSD
     );
+    
+    console.log(`📊 P&L results for wallet ${walletAddress}:`, {
+      totalSOLSpent: walletPnL.totalSOLSpent,
+      totalSOLReceived: walletPnL.totalSOLReceived,
+      realizedPnL: walletPnL.realizedPnL,
+      unrealizedPnL: walletPnL.unrealizedPnL,
+      totalPnL: walletPnL.totalPnL,
+      currentTokenAmount: walletPnL.currentTokenAmount,
+      currentTokenValueSOL: walletPnL.currentTokenValueSOL,
+      buyCount: walletPnL.buyTransactionCount,
+      sellCount: walletPnL.sellTransactionCount,
+    });
+    
+    if (walletPnL.unrealizedPnL === 0 && walletPnL.currentTokenAmount > 0) {
+      console.warn(`⚠️ WARNING: unrealizedPnL is 0 but currentTokenAmount is ${walletPnL.currentTokenAmount.toFixed(4)}`);
+      console.warn(`   This suggests the calculation didn't work correctly.`);
+      console.warn(`   Check the logs above for details.`);
+    }
 
-    // Save to database
+    // Save to database with team_id
     const snapshot: PnLSnapshotInsert = {
       launch_id: launchId,
       wallet_id: walletId,
+      team_id: teamId,
       total_sol_spent: walletPnL.totalSOLSpent,
       total_sol_received: walletPnL.totalSOLReceived,
       buy_transaction_count: walletPnL.buyTransactionCount,
@@ -80,92 +102,119 @@ export async function calculateAndSaveWalletPnL(
       .from("pnl_snapshots")
       .insert(snapshot);
 
-    if (error) throw error;
+    if (error) {
+      console.error(`❌ Error saving P&L snapshot for launch ${launchId}, wallet ${walletId}:`, error);
+      throw error;
+    }
+
+    console.log(`✅ Saved P&L snapshot for launch ${launchId}, wallet ${walletId}`);
   } catch (error) {
-    console.error(
-      `Error calculating P&L for launch ${launchId}, wallet ${walletId}:`,
-      error
-    );
+    console.error(`❌ Error calculating P&L for launch ${launchId}, wallet ${walletId}:`, error);
     throw error;
   }
 }
 
 /**
- * Calculate and save P&L for all active launches
- * Called by cron job
+ * Calculate and save P&L for all wallets in a launch
  */
-export async function calculateAllLaunchesPnL(): Promise<{
-  success: number;
-  errors: number;
-}> {
+export async function calculateLaunchPnL(launchId: string, teamId: string): Promise<void> {
   try {
-    // Get all active launches
-    const launches = await getLaunches();
-    const activeLaunches = launches.filter((l) => l.status === "active");
+    console.log(`🚀 Calculating P&L for launch: ${launchId}`);
 
-    if (activeLaunches.length === 0) {
-      console.log("No active launches to calculate P&L for");
-      return { success: 0, errors: 0 };
+    // Get launch details
+    const launches = await getLaunches(teamId);
+    const launch = launches.find((l) => l.id === launchId);
+
+    if (!launch) {
+      throw new Error(`Launch ${launchId} not found`);
     }
 
-    console.log(`Calculating P&L for ${activeLaunches.length} active launches`);
+    const tokenContract = launch.token_contract;
+    console.log(`📊 Launch token contract: ${tokenContract}`);
+    console.log(`📊 Launch details:`, {
+      id: launch.id,
+      token_contract: launch.token_contract,
+      token_ticker: launch.token_ticker,
+      token_name: launch.token_name,
+      status: launch.status,
+    });
 
-    let successCount = 0;
-    let errorCount = 0;
+    // Get wallets for this launch
+    const wallets = await getLaunchWallets(launchId);
+    console.log(`📊 Found ${wallets.length} wallets for launch ${launchId}:`, wallets.map(w => `${w.label} (${w.address.slice(0, 4)}...)`));
 
-    // Batch fetch token prices for all launches (optimization)
-    const uniqueTokenContracts = [...new Set(activeLaunches.map(l => l.token_contract))];
-    console.log(`📊 Fetching prices for ${uniqueTokenContracts.length} unique tokens...`);
-    
-    // Pre-fetch token prices (will use cache)
-    const tokenPricePromises = uniqueTokenContracts.map(contract => 
-      getTokenPrice(contract).catch(() => 0)
-    );
-    await Promise.all(tokenPricePromises);
+    if (wallets.length === 0) {
+      console.log(`⚠️ No wallets found for launch ${launchId} - check launch_wallets table`);
+      return;
+    }
 
-    // Process each launch
-    for (const launch of activeLaunches) {
-      try {
-        // Get wallets for this launch
-        const wallets = await getLaunchWallets(launch.id);
+    // Pre-fetch token price once (will be cached)
+    const tokenPriceUSD = await getTokenPrice(tokenContract);
+    console.log(`📊 Token price: $${tokenPriceUSD.toFixed(6)}`);
+    console.log(`📊 Found ${wallets.length} wallets for launch ${launchId}`);
 
-        if (wallets.length === 0) {
-          console.log(`No wallets found for launch ${launch.id}`);
-          continue;
-        }
-
-        // Calculate P&L for each wallet (parallel processing)
-        const walletPromises = wallets.map((wallet) =>
-          calculateAndSaveWalletPnL(
-            launch.id,
+    // Calculate P&L for each wallet
+    await Promise.all(
+      wallets.map(async (wallet) => {
+        try {
+          console.log(`🔄 Processing wallet ${wallet.address} for launch ${launchId}`);
+          await calculateAndSaveWalletPnL(
+            launchId,
             wallet.id,
             wallet.address,
-            launch.token_contract,
-            true // Skip if recent snapshot exists
-          ).catch((error) => {
-            console.error(
-              `Error calculating P&L for wallet ${wallet.id}:`,
-              error
-            );
-            errorCount++;
-          })
-        );
-
-        await Promise.all(walletPromises);
-        successCount += wallets.length;
-      } catch (error) {
-        console.error(`Error processing launch ${launch.id}:`, error);
-        errorCount++;
-      }
-    }
-
-    console.log(
-      `P&L calculation complete: ${successCount} successful, ${errorCount} errors`
+            tokenContract,
+            teamId,
+            false // TEMPORARY: Force recalculation
+          );
+        } catch (error) {
+          console.error(`❌ Error calculating P&L for wallet ${wallet.id}:`, error);
+          // Continue with other wallets
+        }
+      })
     );
 
-    return { success: successCount, errors: errorCount };
+    console.log(`✅ Completed P&L calculation for launch ${launchId}`);
   } catch (error) {
-    console.error("Error in calculateAllLaunchesPnL:", error);
+    console.error(`❌ Error calculating launch P&L:`, error);
+    throw error;
+  }
+}
+
+/**
+ * Calculate and save P&L for all launches
+ */
+export async function calculateAllLaunchesPnL(teamId: string): Promise<void> {
+  try {
+    console.log(`🚀 Calculating P&L for all launches (team: ${teamId})`);
+
+    const launches = await getLaunches(teamId);
+    console.log(`📊 Found ${launches.length} total launches for team ${teamId}`);
+    const activeLaunches = launches.filter((l) => l.status === "active");
+    console.log(`📊 Found ${activeLaunches.length} active launches`);
+
+    if (activeLaunches.length === 0) {
+      console.log(`⚠️ No active launches found`);
+      return;
+    }
+
+    // Pre-fetch all unique token prices in batch
+    const uniqueTokenContracts = [...new Set(activeLaunches.map((l) => l.token_contract))];
+    console.log(`📊 Pre-fetching prices for ${uniqueTokenContracts.length} unique tokens...`);
+
+    await Promise.all(
+      activeLaunches.map(async (launch) => {
+        try {
+          await calculateLaunchPnL(launch.id, teamId);
+        } catch (error) {
+          console.error(`❌ Error calculating P&L for launch ${launch.id}:`, error);
+          // Continue with other launches
+        }
+      })
+    );
+
+    console.log(`✅ Completed P&L calculation for all launches`);
+  } catch (error) {
+    console.error(`❌ Error calculating all launches P&L:`, error);
     throw error;
   }
 }

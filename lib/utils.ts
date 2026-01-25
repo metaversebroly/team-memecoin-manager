@@ -19,6 +19,7 @@ export function formatPercentage(value: number): string {
   return `${sign}${value.toFixed(2)}%`;
 }
 
-export function truncateAddress(address: string, chars = 4): string {
+export function truncateAddress(address: string | null | undefined, chars = 4): string {
+  if (!address) return "N/A";
   return `${address.slice(0, chars)}...${address.slice(-chars)}`;
 }

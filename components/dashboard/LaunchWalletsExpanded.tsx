@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useStore } from "@/lib/store";
 import { truncateAddress } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Loader2 } from "lucide-react";
@@ -39,19 +38,17 @@ async function fetchWalletsPnL(launchId: string): Promise<WalletPnLData[]> {
 }
 
 export function LaunchWalletsExpanded({ launchId, walletIds }: LaunchWalletsExpandedProps) {
-  const wallets = useStore((state) => state.wallets);
-
-  // Fetch P&L data for wallets in this launch
+  // Fetch P&L data for wallets in this launch (API already filters deleted wallets)
   const { data: walletsPnL, isLoading, error } = useQuery({
     queryKey: ["launch-wallets-pnl", launchId],
     queryFn: () => fetchWalletsPnL(launchId),
     staleTime: 30000, // 30 seconds
   });
 
-  // Get wallets for this launch
-  const launchWallets = wallets.filter((w) => walletIds.includes(w.id));
+  // Use wallets from API response (already filtered to exclude deleted wallets)
+  const launchWallets = walletsPnL || [];
 
-  if (launchWallets.length === 0) {
+  if (launchWallets.length === 0 && !isLoading) {
     return (
       <div className="px-4 py-2 text-sm text-muted-foreground">
         No wallets found for this launch
@@ -76,33 +73,27 @@ export function LaunchWalletsExpanded({ launchId, walletIds }: LaunchWalletsExpa
     );
   }
 
-  // Create a map of wallet_id -> P&L data
-  const pnlMap = new Map(
-    (walletsPnL || []).map((w: WalletPnLData) => [w.walletId, w])
-  );
-
   return (
     <div className="px-4 py-3 space-y-2">
       <div className="text-xs font-medium text-muted-foreground mb-2">
         Wallets Used ({launchWallets.length}):
       </div>
       <div className="space-y-2">
-        {launchWallets.map((wallet) => {
-          const pnl = pnlMap.get(wallet.id);
-          const hasPnL = pnl && (pnl.totalSOLSpent > 0 || pnl.totalPnL !== 0);
+        {launchWallets.map((walletPnL: WalletPnLData) => {
+          const hasPnL = walletPnL.totalSOLSpent > 0 || walletPnL.totalPnL !== 0;
 
           return (
             <div
-              key={wallet.id}
+              key={walletPnL.walletId}
               className="flex items-center justify-between py-2 px-3 rounded-md bg-muted/50 border"
             >
               <div className="flex items-center gap-2 flex-1">
-                <span className="font-medium text-sm">{wallet.label}</span>
+                <span className="font-medium text-sm">{walletPnL.walletLabel}</span>
                 <Badge variant="outline" className="text-xs">
-                  {wallet.type}
+                  {walletPnL.walletType}
                 </Badge>
                 <span className="text-xs font-mono text-muted-foreground">
-                  {truncateAddress(wallet.address, 4)}
+                  {truncateAddress(walletPnL.walletAddress, 4)}
                 </span>
               </div>
               
@@ -111,19 +102,19 @@ export function LaunchWalletsExpanded({ launchId, walletIds }: LaunchWalletsExpa
                   <div className="text-right">
                     <div
                       className={`font-semibold ${
-                        pnl.totalPnL >= 0 ? "text-green-500" : "text-red-500"
+                        walletPnL.totalPnL >= 0 ? "text-green-500" : "text-red-500"
                       }`}
                     >
-                      {pnl.totalPnL >= 0 ? "+" : ""}
-                      {pnl.totalPnL.toFixed(4)} SOL
+                      {walletPnL.totalPnL >= 0 ? "+" : ""}
+                      {walletPnL.totalPnL.toFixed(4)} SOL
                     </div>
                     <div className="text-xs text-muted-foreground">
-                      {pnl.totalPnLPercentage.toFixed(2)}% | {pnl.roiMultiple.toFixed(2)}x
+                      {walletPnL.totalPnLPercentage.toFixed(2)}% | {walletPnL.roiMultiple.toFixed(2)}x
                     </div>
                   </div>
                   <div className="text-right text-xs text-muted-foreground border-l pl-4">
-                    <div>Realized: {pnl.realizedPnL >= 0 ? "+" : ""}{pnl.realizedPnL.toFixed(4)} SOL</div>
-                    <div>Unrealized: {pnl.unrealizedPnL >= 0 ? "+" : ""}{pnl.unrealizedPnL.toFixed(4)} SOL</div>
+                    <div>Realized: {walletPnL.realizedPnL >= 0 ? "+" : ""}{walletPnL.realizedPnL.toFixed(4)} SOL</div>
+                    <div>Unrealized: {walletPnL.unrealizedPnL >= 0 ? "+" : ""}{walletPnL.unrealizedPnL.toFixed(4)} SOL</div>
                   </div>
                 </div>
               ) : (

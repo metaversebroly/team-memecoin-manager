@@ -1,5 +1,5 @@
-import { heliusParser } from "../helius/transactions";
-import { heliusClient } from "../helius/api";
+import { moralisParser } from "../moralis/transactions";
+import { heliusClient } from "../helius/api"; // Keep for wallet balances
 import { getTokenPrice, getSolPrice } from "../pricing/dexscreener";
 import type { WalletPnL, LaunchPnL, Launch, Wallet } from "@/types";
 
@@ -12,54 +12,183 @@ export async function calculateWalletPnL(
   tokenPriceUSD: number,
   solPriceUSD: number
 ): Promise<WalletPnL> {
-  console.log(`💰 Calculating P&L for wallet: ${wallet.label}`);
+  console.log(`💰 Calculating P&L for wallet: ${wallet.label} (${wallet.address})`);
+  console.log(`💰 Token mint: ${tokenMint}`);
 
   try {
-    // 1. Get all swap transactions
-    const swaps = await heliusParser.getAllSwaps(wallet.address, tokenMint);
+    // 1. Get all swap transactions (using Moralis API)
+    console.log(`🔍 Fetching swaps for wallet ${wallet.address} and token ${tokenMint}...`);
+    const swaps = await moralisParser.getAllSwaps(wallet.address, tokenMint);
+    console.log(`📊 Found ${swaps.length} swaps total`);
+
+    if (swaps.length === 0) {
+      console.warn(`⚠️ NO SWAPS FOUND for wallet ${wallet.address} and token ${tokenMint}`);
+      console.warn(`⚠️ This could mean:`);
+      console.warn(`   - Wallet never traded this token`);
+      console.warn(`   - Token mint address is incorrect`);
+      console.warn(`   - Moralis API didn't find the transactions (data only available from Sept 2024)`);
+      console.warn(`   - Wallet address format mismatch (check case sensitivity)`);
+      
+      // Try to fetch swaps without filtering to see if API returns anything
+      try {
+        const testResponse = await fetch(
+          `https://solana-gateway.moralis.io/token/mainnet/${tokenMint}/swaps?limit=10`,
+          {
+            headers: {
+              'X-API-Key': process.env.NEXT_PUBLIC_MORALIS_API_KEY || '',
+            },
+          }
+        );
+        
+        if (testResponse.ok) {
+          const testData = await testResponse.json();
+          console.log(`🔍 [Debug] Moralis API returned ${testData.result?.length || 0} swaps for token (first 10)`);
+          if (testData.result && testData.result.length > 0) {
+            const sampleWallets = testData.result.slice(0, 3).map((s: any) => s.walletAddress);
+            console.log(`🔍 [Debug] Sample wallet addresses from API:`, sampleWallets);
+            console.log(`🔍 [Debug] Looking for wallet: ${wallet.address}`);
+            const matches = testData.result.filter((s: any) => 
+              s.walletAddress.toLowerCase() === wallet.address.toLowerCase()
+            );
+            console.log(`🔍 [Debug] Direct matches found: ${matches.length}`);
+          }
+        }
+      } catch (testError) {
+        console.warn(`⚠️ Could not test Moralis API:`, testError);
+      }
+    }
 
     // 2. Calculate totals from transaction history
     let totalSOLSpent = 0;
     let totalSOLReceived = 0;
+    let totalTokensBought = 0; // Total tokens purchased
+    let totalTokensSold = 0; // Total tokens sold
     let buyCount = 0;
     let sellCount = 0;
 
     for (const swap of swaps) {
-      console.log(`📝 Swap: ${swap.type} | SOL: ${swap.solAmount.toFixed(4)} | Tokens: ${swap.tokenAmount}`);
+      console.log(`📝 Swap ${swaps.indexOf(swap) + 1}/${swaps.length}: ${swap.type} | SOL: ${swap.solAmount.toFixed(4)} | Tokens: ${swap.tokenAmount} | Timestamp: ${new Date(swap.timestamp * 1000).toISOString()}`);
       if (swap.type === 'buy') {
         totalSOLSpent += swap.solAmount;
+        totalTokensBought += swap.tokenAmount; // Track total tokens purchased
         buyCount++;
       } else {
         totalSOLReceived += swap.solAmount;
+        totalTokensSold += swap.tokenAmount; // Track total tokens sold
         sellCount++;
       }
     }
     
-    console.log(`💵 Totals: Spent=${totalSOLSpent.toFixed(4)} SOL | Received=${totalSOLReceived.toFixed(4)} SOL`);
+    console.log(`💵 Totals: Spent=${totalSOLSpent.toFixed(4)} SOL | Received=${totalSOLReceived.toFixed(4)} SOL | TokensBought=${totalTokensBought.toFixed(4)} | TokensSold=${totalTokensSold.toFixed(4)} | Buys=${buyCount} | Sells=${sellCount}`);
+    
+    if (swaps.length > 0 && totalSOLSpent === 0 && totalSOLReceived === 0) {
+      console.error(`❌ ERROR: Found ${swaps.length} swaps but totals are 0! This indicates a parsing problem.`);
+      console.error(`   First swap details:`, swaps[0]);
+    }
+    
+    if (totalSOLSpent === 0 && totalSOLReceived === 0) {
+      console.warn(`⚠️ WARNING: Both spent and received are 0! No transactions found or parsed correctly.`);
+    }
 
     // 3. Get current holdings
-    const { amount: currentTokenAmount } = await heliusClient.getWalletTokenValue(
-      wallet.address,
-      tokenMint
-    );
+    console.log(`🔍 Fetching current token balance for wallet ${wallet.address.slice(0, 8)}... on token ${tokenMint.slice(0, 8)}...`);
+    let currentTokenAmount = 0;
+    try {
+      const balanceResult = await heliusClient.getWalletTokenValue(
+        wallet.address,
+        tokenMint
+      );
+      currentTokenAmount = balanceResult.amount;
+      console.log(`💰 Current token balance: ${currentTokenAmount.toFixed(4)} tokens (raw: ${balanceResult.rawAmount})`);
+      
+      if (currentTokenAmount === 0) {
+        console.warn(`⚠️ WARNING: Helius returned 0 tokens. This could mean:`);
+        console.warn(`   - Wallet doesn't hold this token`);
+        console.warn(`   - Token mint address is incorrect`);
+        console.warn(`   - Helius API issue`);
+        console.warn(`   - Token balance is actually 0`);
+      }
+    } catch (error) {
+      console.error(`❌ Error fetching token balance from Helius:`, error);
+      console.warn(`⚠️ Will continue with currentTokenAmount = 0`);
+      currentTokenAmount = 0;
+    }
 
     // 4. Calculate current value in SOL (handle price = 0 or invalid)
     let tokenPriceInSOL = 0;
     let currentTokenValueSOL = 0;
+    let priceAvailable = false;
+    
+    console.log(`💵 Price check: tokenPriceUSD=$${tokenPriceUSD.toFixed(8)}, solPriceUSD=$${solPriceUSD.toFixed(2)}`);
     
     if (tokenPriceUSD > 0 && solPriceUSD > 0) {
       tokenPriceInSOL = tokenPriceUSD / solPriceUSD;
       currentTokenValueSOL = currentTokenAmount * tokenPriceInSOL;
+      priceAvailable = true;
+      console.log(`💵 Token price in SOL: ${tokenPriceInSOL.toFixed(10)} SOL/token`);
+      console.log(`💵 Current token value: ${currentTokenValueSOL.toFixed(4)} SOL`);
     } else {
       console.warn(`⚠️ Price unavailable (Token: $${tokenPriceUSD}, SOL: $${solPriceUSD})`);
+      console.warn(`⚠️ Will calculate unrealized P&L based on cost basis only (negative if tokens held)`);
     }
 
     // 5. Calculate P&L (prevent NaN)
     const realizedPnL = totalSOLReceived - totalSOLSpent;
-    const unrealizedPnL = currentTokenValueSOL;
+    
+    // Calculate unrealized P&L correctly:
+    // unrealizedPnL = currentTokenValueSOL - costOfHeldTokens
+    // costOfHeldTokens = currentTokenAmount * averageCostPerToken
+    // averageCostPerToken = totalSOLSpent / totalTokensBought
+    let unrealizedPnL = 0;
+    
+    console.log(`📊 Unrealized P&L calculation inputs:`);
+    console.log(`   - currentTokenAmount: ${currentTokenAmount.toFixed(4)}`);
+    console.log(`   - totalTokensBought: ${totalTokensBought.toFixed(4)}`);
+    console.log(`   - totalTokensSold: ${totalTokensSold.toFixed(4)}`);
+    console.log(`   - totalSOLSpent: ${totalSOLSpent.toFixed(4)}`);
+    console.log(`   - currentTokenValueSOL: ${currentTokenValueSOL.toFixed(4)}`);
+    console.log(`   - priceAvailable: ${priceAvailable}`);
+    
+    if (currentTokenAmount > 0) {
+      if (totalTokensBought > 0) {
+        // Calculate average cost per token from purchases
+        const averageCostPerToken = totalSOLSpent / totalTokensBought;
+        // Cost of tokens currently held = tokens held * average cost
+        const costOfHeldTokens = currentTokenAmount * averageCostPerToken;
+        
+        if (priceAvailable) {
+          // Normal case: price available, calculate unrealized P&L
+          unrealizedPnL = currentTokenValueSOL - costOfHeldTokens;
+        } else {
+          // Price unavailable: unrealized P&L = negative cost (treat as full loss until price is available)
+          unrealizedPnL = -costOfHeldTokens;
+          console.warn(`⚠️ Price unavailable - unrealized P&L set to negative cost: -${costOfHeldTokens.toFixed(4)} SOL`);
+        }
+        
+        console.log(`📊 Unrealized calc:`);
+        console.log(`   - averageCostPerToken: ${averageCostPerToken.toFixed(10)} SOL/token`);
+        console.log(`   - costOfHeldTokens: ${costOfHeldTokens.toFixed(4)} SOL`);
+        console.log(`   - currentTokenValueSOL: ${currentTokenValueSOL.toFixed(4)} SOL`);
+        console.log(`   - unrealizedPnL: ${unrealizedPnL.toFixed(4)} SOL`);
+      } else {
+        // Tokens held but no buy swaps found (could be airdrop or transfer)
+        if (priceAvailable) {
+          unrealizedPnL = currentTokenValueSOL; // Treat as free tokens
+        } else {
+          unrealizedPnL = 0; // Can't value free tokens without price
+        }
+        console.warn(`⚠️ Tokens held (${currentTokenAmount.toFixed(4)}) but no buy swaps found. Unrealized P&L = ${unrealizedPnL.toFixed(4)} SOL (gift/airdrop).`);
+      }
+    } else {
+      console.log(`📊 No tokens held, unrealized P&L = 0`);
+    }
+    
     const totalPnL = realizedPnL + unrealizedPnL;
     
-    console.log(`📊 P&L Calc: Realized=${realizedPnL.toFixed(4)} SOL | Unrealized=${unrealizedPnL.toFixed(4)} SOL | Total=${totalPnL.toFixed(4)} SOL`);
+    console.log(`📊 Final P&L Calc:`);
+    console.log(`   - Realized: ${realizedPnL.toFixed(4)} SOL`);
+    console.log(`   - Unrealized: ${unrealizedPnL.toFixed(4)} SOL`);
+    console.log(`   - Total: ${totalPnL.toFixed(4)} SOL`);
     
     const totalPnLPercentage = totalSOLSpent > 0 
       ? (totalPnL / totalSOLSpent) * 100 

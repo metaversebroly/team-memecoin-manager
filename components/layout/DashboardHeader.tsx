@@ -37,8 +37,10 @@ export function DashboardHeader({
             <Menu className="h-5 w-5" />
           </Button>
           
-          {/* Logo */}
-          <Logo showText={true} className="flex-shrink-0" />
+          {/* Logo (visible sur desktop, caché sur mobile car dans sidebar) */}
+          <div className="hidden lg:block">
+            <Logo showText={true} size="sm" />
+          </div>
         </div>
 
         {/* Right: Actions */}

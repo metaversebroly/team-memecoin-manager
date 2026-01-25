@@ -6,12 +6,12 @@ import type { Database } from "./types";
 type TeamStatsUpdate = Database["public"]["Tables"]["team_stats"]["Update"];
 
 /**
- * Update team_stats table with aggregated metrics from all launches
+ * Update team_stats table with aggregated metrics from all launches for a team
  */
-export async function updateTeamStats(): Promise<void> {
+export async function updateTeamStats(teamId: string): Promise<void> {
   try {
-    // Get all launches
-    const launches = await getLaunches();
+    // Get all launches for this team
+    const launches = await getLaunches(teamId);
     const activeLaunches = launches.filter((l) => l.status === "active");
     const closedLaunches = launches.filter((l) => l.status === "closed");
 
@@ -28,18 +28,23 @@ export async function updateTeamStats(): Promise<void> {
     // Process each launch
     for (const launch of launches) {
       try {
-        // Get latest P&L snapshots for this launch
-        const snapshots = await getLaunchPnLSnapshots(launch.id);
+        // Get latest P&L snapshots for this launch (filter by team_id)
+        const snapshots = await getLaunchPnLSnapshots(launch.id, teamId);
+        
+        console.log(`📊 Launch ${launch.id}: Found ${snapshots.length} snapshots`);
 
-        if (snapshots.length === 0) continue;
+        if (snapshots.length === 0) {
+          console.log(`⚠️ No snapshots found for launch ${launch.id}`);
+          continue;
+        }
 
         // Aggregate wallet P&Ls for this launch
         const launchTotals = snapshots.reduce(
           (acc, snapshot) => ({
-            deployed: acc.deployed + snapshot.total_sol_spent,
-            realizedPnL: acc.realizedPnL + snapshot.realized_pnl,
-            unrealizedPnL: acc.unrealizedPnL + snapshot.unrealized_pnl,
-            totalPnL: acc.totalPnL + snapshot.total_pnl,
+            deployed: acc.deployed + Number(snapshot.total_sol_spent),
+            realizedPnL: acc.realizedPnL + Number(snapshot.realized_pnl),
+            unrealizedPnL: acc.unrealizedPnL + Number(snapshot.unrealized_pnl),
+            totalPnL: acc.totalPnL + Number(snapshot.total_pnl),
           }),
           {
             deployed: 0,
@@ -49,11 +54,17 @@ export async function updateTeamStats(): Promise<void> {
           }
         );
 
-        // Add to global totals
         totalDeployed += launchTotals.deployed;
         totalRealizedPnL += launchTotals.realizedPnL;
         totalUnrealizedPnL += launchTotals.unrealizedPnL;
         totalPnL += launchTotals.totalPnL;
+        
+        console.log(`📊 Launch ${launch.id} totals:`, {
+          deployed: launchTotals.deployed,
+          realizedPnL: launchTotals.realizedPnL,
+          unrealizedPnL: launchTotals.unrealizedPnL,
+          totalPnL: launchTotals.totalPnL,
+        });
 
         // Track wins/losses
         if (launchTotals.totalPnL > 0) {
@@ -68,17 +79,18 @@ export async function updateTeamStats(): Promise<void> {
           bestLaunchId = launch.id;
         }
       } catch (error) {
-        console.error(`Error processing launch ${launch.id} for stats:`, error);
+        console.error(`Error processing launch ${launch.id}:`, error);
+        // Continue with other launches
       }
     }
 
     // Calculate win rate
     const totalLaunchesWithPnL = winsCount + lossesCount;
-    const winRate =
-      totalLaunchesWithPnL > 0 ? (winsCount / totalLaunchesWithPnL) * 100 : 0;
+    const winRate = totalLaunchesWithPnL > 0 ? (winsCount / totalLaunchesWithPnL) * 100 : 0;
 
-    // Update team_stats (singleton row)
+    // Update or insert team stats
     const statsUpdate: TeamStatsUpdate = {
+      team_id: teamId,
       total_deployed: totalDeployed,
       total_realized_pnl: totalRealizedPnL,
       total_unrealized_pnl: totalUnrealizedPnL,
@@ -92,24 +104,34 @@ export async function updateTeamStats(): Promise<void> {
       best_launch_id: bestLaunchId,
       updated_at: new Date().toISOString(),
     };
+    
+    console.log(`📊 Updating team stats for team ${teamId}:`, {
+      launches: launches.length,
+      active: activeLaunches.length,
+      closed: closedLaunches.length,
+      totalPnL,
+      totalDeployed,
+      wins: winsCount,
+      losses: lossesCount,
+    });
 
-    // Get existing stats row (should exist from migration)
+    // Check if stats row exists for this team
     const { data: existingStats } = await supabaseAdmin
       .from("team_stats")
       .select("id")
-      .limit(1)
+      .eq("team_id", teamId)
       .single();
 
     if (existingStats) {
-      // Update existing row
+      // Update existing stats
       const { error } = await supabaseAdmin
         .from("team_stats")
         .update(statsUpdate)
-        .eq("id", existingStats.id);
+        .eq("team_id", teamId);
 
       if (error) throw error;
     } else {
-      // Create new row (shouldn't happen if migration ran correctly)
+      // Insert new stats row
       const { error } = await supabaseAdmin
         .from("team_stats")
         .insert(statsUpdate);
@@ -117,9 +139,9 @@ export async function updateTeamStats(): Promise<void> {
       if (error) throw error;
     }
 
-    console.log("✅ Team stats updated successfully");
+    console.log(`✅ Updated team stats for team ${teamId}`);
   } catch (error) {
-    console.error("Error updating team stats:", error);
+    console.error(`❌ Error updating team stats:`, error);
     throw error;
   }
 }

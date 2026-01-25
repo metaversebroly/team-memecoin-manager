@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Pencil, Trash2 } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { useQueryClient } from "@tanstack/react-query";
 
 interface WalletSetupStepProps {
   onComplete: () => void;
@@ -18,6 +19,8 @@ const WALLET_TYPES = ["dev", "bundle", "volume", "holder", "team"];
 
 export function WalletSetupStep({ onComplete, onBack }: WalletSetupStepProps) {
   const { wallets, addWallet, addWallets, removeWallet, updateWallet, completeSetup, loadWallets } = useStore();
+  const queryClient = useQueryClient();
+  const getStoreState = () => useStore.getState();
   
   // Dev wallet
   const [devLabel, setDevLabel] = useState("Dev Wallet");
@@ -35,7 +38,12 @@ export function WalletSetupStep({ onComplete, onBack }: WalletSetupStepProps) {
 
   // Load existing wallets on mount
   useEffect(() => {
-    loadWallets();
+    console.log("🔄 WalletSetupStep: Loading wallets on mount...");
+    loadWallets().then(() => {
+      console.log("✅ WalletSetupStep: Wallets loaded:", wallets.length);
+    }).catch((error) => {
+      console.error("❌ WalletSetupStep: Error loading wallets:", error);
+    });
   }, [loadWallets]);
 
   const devWallets = wallets.filter(w => w.type === "dev");
@@ -54,16 +62,59 @@ export function WalletSetupStep({ onComplete, onBack }: WalletSetupStepProps) {
 
     setIsSubmitting(true);
     try {
+      const finalLabel = devLabel.trim() || "Dev Wallet";
+      const trimmedAddress = devAddress.trim();
+      console.log("📝 Adding dev wallet:", { address: trimmedAddress.slice(0, 8) + "...", label: finalLabel });
+      
+      // Check if wallet already exists in local state
+      const existingWallet = wallets.find(w => w.address.toLowerCase() === trimmedAddress.toLowerCase());
+      if (existingWallet) {
+        console.log("✅ Wallet already in local state:", existingWallet.id);
+        alert("This wallet is already in your list.");
+        setDevAddress("");
+        setDevLabel("Dev Wallet");
+        setIsSubmitting(false);
+        return;
+      }
+      
       await addWallet({
-        address: devAddress.trim(),
-        label: devLabel.trim() || "Dev Wallet",
+        address: trimmedAddress,
+        label: finalLabel,
         type: "dev"
       });
+      
+      // Always reload wallets to ensure state is synced with server
+      console.log("🔄 Reloading wallets after add...");
+      await loadWallets();
+      
       setDevAddress("");
       setDevLabel("Dev Wallet");
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error adding dev wallet:", error);
-      alert("Failed to add dev wallet. Please try again.");
+      const errorMessage = error?.message || error?.error || "Failed to add dev wallet. Please try again.";
+      
+      // Always reload wallets on error to sync with server
+      console.log("🔄 Reloading wallets after error...");
+      try {
+        await loadWallets();
+      } catch (reloadError) {
+        console.error("Error reloading wallets:", reloadError);
+      }
+      
+      // If wallet already exists or was restored, show friendly message
+      if (errorMessage.includes("already") || errorMessage.includes("already in use")) {
+        // Check if wallet was actually added (might have been restored)
+        const currentWallets = getStoreState().wallets;
+        const walletExists = currentWallets.some(w => w.address.toLowerCase() === devAddress.trim().toLowerCase());
+        
+        if (walletExists) {
+          alert("This wallet has been restored and added to your list.");
+        } else {
+          alert("This wallet is already in your list. It has been loaded.");
+        }
+      } else {
+        alert(errorMessage);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -97,10 +148,33 @@ export function WalletSetupStep({ onComplete, onBack }: WalletSetupStepProps) {
       }));
 
       await addWallets(newWallets);
+      
+      // Reload wallets to ensure sync
+      await loadWallets();
+      
       setBundleAddresses("");
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error adding bundle wallets:", error);
-      alert("Failed to add bundle wallets. Please try again.");
+      const errorMessage = error?.message || "Failed to add bundle wallets. Please try again.";
+      
+      // Reload wallets even on error to sync state
+      try {
+        await loadWallets();
+      } catch (reloadError) {
+        console.error("Error reloading wallets:", reloadError);
+      }
+      
+      // Check if wallets were actually added (might have been restored)
+      const currentWallets = getStoreState().wallets;
+      const addedCount = currentWallets.filter(w => 
+        newWallets.some(nw => nw.address.toLowerCase() === w.address.toLowerCase())
+      ).length;
+      
+      if (addedCount > 0) {
+        alert(`Some wallets have been restored and added (${addedCount}/${newWallets.length}). Please check your list.`);
+      } else {
+        alert(errorMessage);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -157,6 +231,14 @@ export function WalletSetupStep({ onComplete, onBack }: WalletSetupStepProps) {
     setIsSubmitting(true);
     try {
       await removeWallet(walletId);
+      // Reload wallets to ensure UI is updated
+      await loadWallets();
+      
+      // Invalidate React Query caches
+      await queryClient.invalidateQueries({ queryKey: ["wallets-breakdown"] });
+      await queryClient.invalidateQueries({ queryKey: ["launch-wallets-pnl"] });
+      await queryClient.invalidateQueries({ queryKey: ["stats"] });
+      await queryClient.invalidateQueries({ queryKey: ["launches"] });
     } catch (error) {
       console.error("Error deleting wallet:", error);
       alert("Failed to delete wallet. Please try again.");
@@ -165,13 +247,24 @@ export function WalletSetupStep({ onComplete, onBack }: WalletSetupStepProps) {
     }
   };
 
-  const handleComplete = () => {
-    if (devWallets.length === 0) {
+  const handleComplete = async () => {
+    // Reload wallets before validation to ensure state is synced
+    try {
+      await loadWallets();
+    } catch (error) {
+      console.error("Error reloading wallets before complete:", error);
+    }
+    
+    // Re-check after reload
+    const currentDevWallets = wallets.filter(w => w.type === "dev");
+    const currentWallets = wallets;
+    
+    if (currentDevWallets.length === 0) {
       alert("Please add a dev wallet (required)");
       return;
     }
 
-    if (wallets.length < 2) {
+    if (currentWallets.length < 2) {
       const confirm = window.confirm("You only have a dev wallet. Add bundle wallets?");
       if (!confirm) return;
     }

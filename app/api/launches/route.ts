@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/server";
+import { getCurrentUserTeamId } from "@/lib/supabase/team-helper";
 import type { Database } from "@/lib/supabase/types";
+
+export const dynamic = "force-dynamic";
 
 type LaunchRow = Database["public"]["Tables"]["launches"]["Row"];
 type LaunchInsert = Database["public"]["Tables"]["launches"]["Insert"];
@@ -19,19 +22,29 @@ function toFrontendLaunch(row: LaunchRow, walletIds: string[] = []): any {
   };
 }
 
-// GET /api/launches - List all active launches
+// GET /api/launches - List all active launches for current team
 export async function GET(request: NextRequest) {
   try {
-    // Get all active launches
+    const teamId = await getCurrentUserTeamId();
+    
+    if (!teamId) {
+      return NextResponse.json(
+        { error: "Unauthorized or no team found" },
+        { status: 401 }
+      );
+    }
+
+    // Get all active launches for this team
     const { data: launches, error: launchesError } = await supabaseAdmin
       .from("launches")
       .select("*")
+      .eq("team_id", teamId)
       .is("deleted_at", null)
       .order("launched_at", { ascending: false });
 
     if (launchesError) throw launchesError;
 
-    // Get wallet IDs for each launch
+    // Get wallet IDs for each launch (only active wallets)
     const launchesWithWallets = await Promise.all(
       (launches || []).map(async (launch) => {
         const { data: launchWallets } = await supabaseAdmin
@@ -39,8 +52,22 @@ export async function GET(request: NextRequest) {
           .select("wallet_id")
           .eq("launch_id", launch.id);
 
-        const walletIds = (launchWallets || []).map((lw) => lw.wallet_id);
-        return toFrontendLaunch(launch, walletIds);
+        const walletIdsFromLaunch = (launchWallets || []).map((lw) => lw.wallet_id);
+        
+        // Filter out deleted wallets - only return wallet IDs for active wallets
+        if (walletIdsFromLaunch.length > 0) {
+          const { data: activeWallets } = await supabaseAdmin
+            .from("wallets")
+            .select("id")
+            .in("id", walletIdsFromLaunch)
+            .eq("team_id", teamId)
+            .is("deleted_at", null);
+          
+          const activeWalletIds = (activeWallets || []).map(w => w.id);
+          return toFrontendLaunch(launch, activeWalletIds);
+        }
+        
+        return toFrontendLaunch(launch, []);
       })
     );
 
@@ -54,9 +81,18 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST /api/launches - Create a new launch
+// POST /api/launches - Create a new launch for current team
 export async function POST(request: NextRequest) {
   try {
+    const teamId = await getCurrentUserTeamId();
+    
+    if (!teamId) {
+      return NextResponse.json(
+        { error: "Unauthorized or no team found" },
+        { status: 401 }
+      );
+    }
+
     const body = await request.json();
     const {
       tokenContract,
@@ -83,23 +119,24 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verify wallets exist
+    // Verify wallets exist and belong to team
     const { data: wallets, error: walletsError } = await supabaseAdmin
       .from("wallets")
       .select("id")
       .in("id", walletIds)
+      .eq("team_id", teamId)
       .is("deleted_at", null);
 
     if (walletsError) throw walletsError;
 
     if (wallets.length !== walletIds.length) {
       return NextResponse.json(
-        { error: "Some wallet IDs are invalid or deleted" },
+        { error: "Some wallet IDs are invalid, deleted, or don't belong to your team" },
         { status: 400 }
       );
     }
 
-    // Insert launch
+    // Insert launch with team_id
     const launchData: LaunchInsert = {
       token_contract: tokenContract,
       token_ticker: tokenTicker || null,
@@ -107,6 +144,7 @@ export async function POST(request: NextRequest) {
       token_logo: tokenLogo || null,
       launched_at: launchedAt ? new Date(launchedAt).toISOString() : new Date().toISOString(),
       status: status,
+      team_id: teamId,
     };
 
     const { data: launch, error: launchError } = await supabaseAdmin

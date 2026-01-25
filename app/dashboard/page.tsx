@@ -28,7 +28,8 @@ export default function DashboardPage() {
     loadTeamMembers,
     migrationDone,
     setMigrationDone,
-    loadSolPrice 
+    loadSolPrice,
+    checkSetupComplete
   } = useStore();
   const [showAddLaunch, setShowAddLaunch] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -67,10 +68,13 @@ export default function DashboardPage() {
   }, [isSetupComplete, migrationDone, setMigrationDone, loadTeamMembers, loadWallets, loadLaunches, loadSolPrice]);
 
   useEffect(() => {
-    if (!isSetupComplete) {
-      router.push("/setup");
-    }
-  }, [isSetupComplete, router]);
+    const checkSetup = async () => {
+      // Check setup status but don't redirect if user has already completed setup
+      // (they might have deleted all wallets but should still be able to access dashboard)
+      await checkSetupComplete();
+    };
+    checkSetup();
+  }, [checkSetupComplete]);
 
   const handleRefreshPnL = async () => {
     setIsRefreshing(true);

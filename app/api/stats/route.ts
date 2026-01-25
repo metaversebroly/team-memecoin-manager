@@ -1,33 +1,92 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getTeamStats, getLaunches, getLaunchPnLSnapshots } from "@/lib/supabase/queries";
+import { getCurrentUserTeamId } from "@/lib/supabase/team-helper";
+import type { Database } from "@/lib/supabase/types";
+
+type PnLSnapshot = Database["public"]["Tables"]["pnl_snapshots"]["Row"];
 
 // Force dynamic rendering
 export const dynamic = 'force-dynamic';
 
 /**
- * GET /api/stats - Get aggregated team statistics
+ * GET /api/stats - Get aggregated team statistics for current team
  */
 export async function GET(request: NextRequest) {
   try {
-    // Get team stats
-    const teamStats = await getTeamStats();
+    let teamId = await getCurrentUserTeamId();
+    
+    // TEMPORARY: In dev mode, use first available team
+    if (!teamId && process.env.NODE_ENV === 'development') {
+      const { supabaseAdmin } = await import("@/lib/supabase/server");
+      const { data: firstTeam } = await supabaseAdmin
+        .from("teams")
+        .select("id")
+        .limit(1)
+        .single();
+      
+      if (firstTeam) {
+        teamId = firstTeam.id;
+        console.log("⚠️ Using fallback team for stats:", teamId);
+      }
+    }
+    
+    if (!teamId) {
+      return NextResponse.json(
+        { error: "Unauthorized or no team found" },
+        { status: 401 }
+      );
+    }
 
-    // Get launches with their latest P&L
-    const launches = await getLaunches();
+    // Get team stats for this team
+    const teamStats = await getTeamStats(teamId);
+
+    // Get launches with their latest P&L for this team
+    const launches = await getLaunches(teamId);
+    console.log(`📊 Stats API: Found ${launches.length} launches for team ${teamId}`);
     const launchesWithPnL = await Promise.all(
       launches.map(async (launch) => {
-        const snapshots = await getLaunchPnLSnapshots(launch.id);
+        const snapshots = await getLaunchPnLSnapshots(launch.id, teamId);
+        console.log(`📊 Stats API: Launch ${launch.id} has ${snapshots.length} snapshots`);
 
-        // Aggregate snapshots for this launch
-        const totals = snapshots.reduce(
-          (acc, snapshot) => ({
-            realizedPnL: acc.realizedPnL + snapshot.realized_pnl,
-            unrealizedPnL: acc.unrealizedPnL + snapshot.unrealized_pnl,
-            totalPnL: acc.totalPnL + snapshot.total_pnl,
-            totalSOLSpent: acc.totalSOLSpent + snapshot.total_sol_spent,
-            totalSOLReceived: acc.totalSOLReceived + snapshot.total_sol_received,
-            currentValueSOL: acc.currentValueSOL + snapshot.current_token_value_sol,
-          }),
+        // Aggregate snapshots for this launch (use latest snapshot per wallet)
+        // Group by wallet_id and take the latest snapshot for each wallet
+        const latestSnapshotsByWallet = new Map<string, PnLSnapshot>();
+        for (const snapshot of snapshots) {
+          const existing = latestSnapshotsByWallet.get(snapshot.wallet_id);
+          if (!existing || new Date(snapshot.calculated_at) > new Date(existing.calculated_at)) {
+            latestSnapshotsByWallet.set(snapshot.wallet_id, snapshot);
+          }
+        }
+        
+        console.log(`📊 Stats API: Aggregating ${latestSnapshotsByWallet.size} unique wallet snapshots for launch ${launch.id}`);
+        
+        const totals = Array.from(latestSnapshotsByWallet.values()).reduce(
+          (acc, snapshot) => {
+            const realized = Number(snapshot.realized_pnl) || 0;
+            const unrealized = Number(snapshot.unrealized_pnl) || 0;
+            const total = Number(snapshot.total_pnl) || 0;
+            const spent = Number(snapshot.total_sol_spent) || 0;
+            const received = Number(snapshot.total_sol_received) || 0;
+            const currentValue = Number(snapshot.current_token_value_sol) || 0;
+            
+            console.log(`📊 Snapshot for wallet ${snapshot.wallet_id}:`, {
+              realized,
+              unrealized,
+              total,
+              spent,
+              received,
+              currentValue
+            });
+            
+            return {
+              realizedPnL: acc.realizedPnL + realized,
+              unrealizedPnL: acc.unrealizedPnL + unrealized,
+              totalPnL: acc.totalPnL + total,
+              totalSOLSpent: acc.totalSOLSpent + spent,
+              totalSOLReceived: acc.totalSOLReceived + received,
+              currentValueSOL: acc.currentValueSOL + currentValue,
+            };
+          },
           {
             realizedPnL: 0,
             unrealizedPnL: 0,
@@ -37,6 +96,8 @@ export async function GET(request: NextRequest) {
             currentValueSOL: 0,
           }
         );
+        
+        console.log(`📊 Stats API: Aggregated totals for launch ${launch.id}:`, totals);
 
         return {
           id: launch.id,

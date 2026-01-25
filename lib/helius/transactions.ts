@@ -142,19 +142,21 @@ export class HeliusTransactionParser {
 
   /**
    * Get ALL swaps for a wallet + token (handles pagination)
-   * Limited to 100 transactions max to optimize performance and reduce Helius rate limits (50 req/min)
+   * Increased limit to 500 transactions to find older swaps (e.g., trades from 3+ days ago)
    * For bundle wallets with few transactions, this is more than enough.
-   * Recent swaps are fetched first, so this limit covers most use cases.
+   * Recent swaps are fetched first, so we paginate until we find all swaps for this token.
    */
   async getAllSwaps(
     walletAddress: string,
     tokenMint: string,
-    maxTransactions: number = 100
+    maxTransactions: number = 500
   ): Promise<ParsedSwap[]> {
     let allSwaps: ParsedSwap[] = [];
     let beforeSignature: string | undefined;
     let hasMore = true;
     let totalFetched = 0;
+    let pagesWithoutSwaps = 0; // Track consecutive pages without swaps
+    const MAX_PAGES_WITHOUT_SWAPS = 3; // Stop after 3 consecutive pages without swaps
 
     console.log(`🔍 Fetching swap history for wallet: ${walletAddress.slice(0, 4)}...${walletAddress.slice(-4)}`);
 
@@ -172,13 +174,43 @@ export class HeliusTransactionParser {
 
       totalFetched += transactions.length;
 
+      // Log timestamp range for this page
+      if (transactions.length > 0) {
+        const oldestTx = transactions[transactions.length - 1];
+        const newestTx = transactions[0];
+        const oldestDate = new Date(oldestTx.timestamp * 1000).toISOString();
+        const newestDate = new Date(newestTx.timestamp * 1000).toISOString();
+        console.log(`📅 Page timestamp range: ${oldestDate} to ${newestDate} (${transactions.length} txs)`);
+      }
+
       const swaps = this.parseSwapTransactions(
         transactions,
         tokenMint,
         walletAddress
       );
 
-      allSwaps = [...allSwaps, ...swaps];
+      // If we found swaps, reset the counter and log their timestamps
+      if (swaps.length > 0) {
+        pagesWithoutSwaps = 0;
+        allSwaps = [...allSwaps, ...swaps];
+        const swapDates = swaps.map(s => new Date(s.timestamp * 1000).toISOString());
+        console.log(`📄 Page: Found ${swaps.length} swaps (total: ${allSwaps.length}, fetched: ${totalFetched} txs)`);
+        console.log(`   Swap dates: ${swapDates.join(', ')}`);
+      } else {
+        pagesWithoutSwaps++;
+        // If we've already found some swaps and haven't found any in the last few pages, stop
+        // This means we've likely found all swaps for this token
+        // BUT: Continue if we haven't found any swaps yet (they might be older)
+        if (allSwaps.length > 0 && pagesWithoutSwaps >= MAX_PAGES_WITHOUT_SWAPS) {
+          console.log(`⏹️ Stopping pagination: Found ${allSwaps.length} swaps, but no swaps in last ${MAX_PAGES_WITHOUT_SWAPS} pages`);
+          hasMore = false;
+          break;
+        }
+        // If we haven't found any swaps yet, continue searching (they might be older)
+        if (allSwaps.length === 0) {
+          console.log(`🔍 No swaps found yet, continuing pagination... (page ${pagesWithoutSwaps})`);
+        }
+      }
 
       // Continue pagination if we got 100 results (max per page)
       if (transactions.length === 100) {
@@ -188,7 +220,7 @@ export class HeliusTransactionParser {
       }
     }
 
-    console.log(`✅ Found ${allSwaps.length} swaps (${allSwaps.filter(s => s.type === 'buy').length} buys, ${allSwaps.filter(s => s.type === 'sell').length} sells)`);
+    console.log(`✅ Found ${allSwaps.length} swaps (${allSwaps.filter(s => s.type === 'buy').length} buys, ${allSwaps.filter(s => s.type === 'sell').length} sells) after fetching ${totalFetched} transactions`);
 
     return allSwaps;
   }

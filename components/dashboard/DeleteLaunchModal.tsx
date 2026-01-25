@@ -13,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { useStore } from "@/lib/store";
 import { Loader2, AlertTriangle } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 
 interface DeleteLaunchModalProps {
   open: boolean;
@@ -28,6 +29,7 @@ export function DeleteLaunchModal({
   launchName,
 }: DeleteLaunchModalProps) {
   const { removeLaunch, loadLaunches } = useStore();
+  const queryClient = useQueryClient();
   const [keepStats, setKeepStats] = useState(true);
   const [isDeleting, setIsDeleting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -40,6 +42,12 @@ export function DeleteLaunchModal({
       
       // Optimistic update: launch will disappear immediately
       await removeLaunch(launchId, keepStats, true); // Enable optimistic update
+      
+      // Invalidate React Query caches to refresh stats
+      await queryClient.invalidateQueries({ queryKey: ["stats"] });
+      await queryClient.invalidateQueries({ queryKey: ["launches"] });
+      await queryClient.invalidateQueries({ queryKey: ["wallets-breakdown"] });
+      await queryClient.invalidateQueries({ queryKey: ["launch-wallets-pnl"] });
       
       // No need to reload - optimistic update already removed it
       onClose();

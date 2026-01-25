@@ -207,7 +207,11 @@ export function WalletsBreakdown() {
 
   const getUniqueTypes = () => {
     if (!data?.wallets) return [];
-    return Array.from(new Set(data.wallets.map((w) => w.walletType)));
+    return Array.from(new Set(
+      data.wallets
+        .map((w) => w.walletType)
+        .filter((type): type is string => !!type) // Filter out null/undefined
+    ));
   };
 
   if (isLoading) {
@@ -253,7 +257,7 @@ export function WalletsBreakdown() {
             <option value="all">All Types</option>
             {getUniqueTypes().map((type) => (
               <option key={type} value={type}>
-                {type.charAt(0).toUpperCase() + type.slice(1)}
+                {type && type.charAt ? type.charAt(0).toUpperCase() + type.slice(1) : type}
               </option>
             ))}
           </select>

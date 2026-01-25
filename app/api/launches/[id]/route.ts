@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/server";
+import { getCurrentUserTeamId } from "@/lib/supabase/team-helper";
+import { updateTeamStats } from "@/lib/supabase/stats-updater";
 import type { Database } from "@/lib/supabase/types";
+
+export const dynamic = "force-dynamic";
 
 type LaunchRow = Database["public"]["Tables"]["launches"]["Row"];
 type LaunchUpdate = Database["public"]["Tables"]["launches"]["Update"];
@@ -19,34 +23,41 @@ function toFrontendLaunch(row: LaunchRow, walletIds: string[] = []): any {
   };
 }
 
-// GET /api/launches/[id] - Get a single launch
+// GET /api/launches/[id] - Get a specific launch
 export async function GET(
   request: NextRequest,
   { params }: { params: { id: string } }
 ) {
   try {
-    const { id } = params;
+    const teamId = await getCurrentUserTeamId();
+    
+    if (!teamId) {
+      return NextResponse.json(
+        { error: "Unauthorized or no team found" },
+        { status: 401 }
+      );
+    }
 
-    // Get launch
-    const { data: launch, error: launchError } = await supabaseAdmin
+    const { data: launch, error } = await supabaseAdmin
       .from("launches")
       .select("*")
-      .eq("id", id)
+      .eq("id", params.id)
+      .eq("team_id", teamId)
       .is("deleted_at", null)
       .single();
 
-    if (launchError) {
-      if (launchError.code === "PGRST116") {
+    if (error) {
+      if (error.code === "PGRST116") {
         return NextResponse.json({ error: "Launch not found" }, { status: 404 });
       }
-      throw launchError;
+      throw error;
     }
 
     // Get wallet IDs
     const { data: launchWallets } = await supabaseAdmin
       .from("launch_wallets")
       .select("wallet_id")
-      .eq("launch_id", id);
+      .eq("launch_id", launch.id);
 
     const walletIds = (launchWallets || []).map((lw) => lw.wallet_id);
 
@@ -66,122 +77,83 @@ export async function PUT(
   { params }: { params: { id: string } }
 ) {
   try {
-    const { id } = params;
-    const body = await request.json();
-    const {
-      tokenContract,
-      tokenTicker,
-      tokenName,
-      tokenLogo,
-      walletIds,
-      status,
-    } = body;
+    const teamId = await getCurrentUserTeamId();
+    
+    if (!teamId) {
+      return NextResponse.json(
+        { error: "Unauthorized or no team found" },
+        { status: 401 }
+      );
+    }
 
-    // Check if launch exists
-    const { data: existingLaunch, error: checkError } = await supabaseAdmin
+    const body = await request.json();
+    const { status, walletIds } = body;
+
+    // Verify launch belongs to team
+    const { data: existingLaunch } = await supabaseAdmin
       .from("launches")
       .select("id")
-      .eq("id", id)
+      .eq("id", params.id)
+      .eq("team_id", teamId)
       .is("deleted_at", null)
       .single();
 
-    if (checkError || !existingLaunch) {
+    if (!existingLaunch) {
       return NextResponse.json({ error: "Launch not found" }, { status: 404 });
     }
 
-    // Build update object
     const updateData: LaunchUpdate = {};
-    if (tokenContract !== undefined) updateData.token_contract = tokenContract;
-    if (tokenTicker !== undefined) updateData.token_ticker = tokenTicker || null;
-    if (tokenName !== undefined) updateData.token_name = tokenName || null;
-    if (tokenLogo !== undefined) updateData.token_logo = tokenLogo || null;
     if (status !== undefined) updateData.status = status;
 
-    // Update launch if there are changes
-    if (Object.keys(updateData).length > 0) {
-      const { data: updatedLaunch, error: updateError } = await supabaseAdmin
-        .from("launches")
-        .update(updateData)
-        .eq("id", id)
-        .select()
-        .single();
+    // Update launch
+    const { data: launch, error: updateError } = await supabaseAdmin
+      .from("launches")
+      .update(updateData)
+      .eq("id", params.id)
+      .eq("team_id", teamId)
+      .select()
+      .single();
 
-      if (updateError) throw updateError;
-    } else {
-      // Fetch existing launch if no updates
-      const { data: launch } = await supabaseAdmin
-        .from("launches")
-        .select("*")
-        .eq("id", id)
-        .single();
-      if (!launch) throw new Error("Launch not found");
-    }
+    if (updateError) throw updateError;
 
     // Update wallet relationships if provided
-    if (walletIds !== undefined) {
-      if (!Array.isArray(walletIds)) {
-        return NextResponse.json(
-          { error: "walletIds must be an array" },
-          { status: 400 }
-        );
-      }
+    if (walletIds && Array.isArray(walletIds)) {
+      // Verify wallets belong to team
+      const { data: wallets } = await supabaseAdmin
+        .from("wallets")
+        .select("id")
+        .in("id", walletIds)
+        .eq("team_id", teamId)
+        .is("deleted_at", null);
 
-      // Verify wallets exist
-      if (walletIds.length > 0) {
-        const { data: wallets, error: walletsError } = await supabaseAdmin
-          .from("wallets")
-          .select("id")
-          .in("id", walletIds)
-          .is("deleted_at", null);
+      if (wallets && wallets.length === walletIds.length) {
+        // Delete existing relationships
+        await supabaseAdmin
+          .from("launch_wallets")
+          .delete()
+          .eq("launch_id", params.id);
 
-        if (walletsError) throw walletsError;
-
-        if (wallets.length !== walletIds.length) {
-          return NextResponse.json(
-            { error: "Some wallet IDs are invalid or deleted" },
-            { status: 400 }
-          );
-        }
-      }
-
-      // Delete existing relationships
-      const { error: deleteError } = await supabaseAdmin
-        .from("launch_wallets")
-        .delete()
-        .eq("launch_id", id);
-
-      if (deleteError) throw deleteError;
-
-      // Insert new relationships
-      if (walletIds.length > 0) {
+        // Insert new relationships
         const launchWalletInserts = walletIds.map((walletId: string) => ({
-          launch_id: id,
+          launch_id: params.id,
           wallet_id: walletId,
         }));
 
-        const { error: insertError } = await supabaseAdmin
+        await supabaseAdmin
           .from("launch_wallets")
           .insert(launchWalletInserts);
-
-        if (insertError) throw insertError;
       }
     }
 
-    // Fetch updated launch with wallets
-    const { data: finalLaunch } = await supabaseAdmin
-      .from("launches")
-      .select("*")
-      .eq("id", id)
-      .single();
-
+    // Get updated wallet IDs
     const { data: launchWallets } = await supabaseAdmin
       .from("launch_wallets")
       .select("wallet_id")
-      .eq("launch_id", id);
+      .eq("launch_id", launch.id);
 
-    const finalWalletIds = (launchWallets || []).map((lw) => lw.wallet_id);
+    const walletIdsFinal = (launchWallets || []).map((lw) => lw.wallet_id);
 
-    return NextResponse.json(toFrontendLaunch(finalLaunch!, finalWalletIds));
+    return NextResponse.json(toFrontendLaunch(launch, walletIdsFinal));
   } catch (error: any) {
     console.error("Error updating launch:", error);
     return NextResponse.json(
@@ -191,107 +163,97 @@ export async function PUT(
   }
 }
 
-// DELETE /api/launches/[id] - Soft delete or hard delete a launch
+// DELETE /api/launches/[id] - Delete a launch
 export async function DELETE(
   request: NextRequest,
   { params }: { params: { id: string } }
 ) {
   try {
-    const { id } = params;
-    console.log(`🗑️ DELETE request for launch: ${id}`);
+    const teamId = await getCurrentUserTeamId();
     
-    // Parse request body to check if keepStats is provided
-    let keepStats = true; // Default: soft delete (keep stats)
-    try {
-      const contentType = request.headers.get("content-type");
-      if (contentType?.includes("application/json")) {
-        const body = await request.json();
-        console.log(`📦 Request body:`, body);
-        keepStats = body.keepStats !== undefined ? body.keepStats : true;
-      }
-    } catch (error) {
-      console.log(`⚠️ No body or failed to parse body, using default keepStats=true`);
-      // No body provided, use default
+    if (!teamId) {
+      return NextResponse.json(
+        { error: "Unauthorized or no team found" },
+        { status: 401 }
+      );
     }
-    
-    console.log(`🔧 Delete mode: ${keepStats ? "soft delete (keep stats)" : "hard delete"}`);
+
+    // Read keepStats from request body (sent as JSON)
+    let keepStats = true; // Default to true for safety
+    try {
+      const body = await request.json().catch(() => ({}));
+      keepStats = body.keepStats !== false; // Default to true if not explicitly false
+    } catch (error) {
+      // If body parsing fails, try query params as fallback
+      const { searchParams } = new URL(request.url);
+      keepStats = searchParams.get("keepStats") !== "false";
+    }
+
+    // Verify launch belongs to team
+    const { data: existingLaunch } = await supabaseAdmin
+      .from("launches")
+      .select("id")
+      .eq("id", params.id)
+      .eq("team_id", teamId)
+      .is("deleted_at", null)
+      .single();
+
+    if (!existingLaunch) {
+      return NextResponse.json({ error: "Launch not found" }, { status: 404 });
+    }
+
+    // IMPORTANT: Clear best_launch_id reference before deleting launch
+    // This prevents foreign key constraint violation
+    await supabaseAdmin
+      .from("team_stats")
+      .update({ best_launch_id: null })
+      .eq("team_id", teamId)
+      .eq("best_launch_id", params.id);
 
     if (keepStats) {
-      // Soft delete (set deleted_at, keep P&L snapshots)
-      console.log(`🔄 Soft deleting launch ${id}...`);
-      const { data, error } = await supabaseAdmin
+      // Soft delete (keep stats)
+      const { error: deleteError } = await supabaseAdmin
         .from("launches")
         .update({ deleted_at: new Date().toISOString() })
-        .eq("id", id)
-        .is("deleted_at", null)
-        .select();
+        .eq("id", params.id)
+        .eq("team_id", teamId);
 
-      if (error) {
-        console.error(`❌ Error soft deleting launch:`, error);
-        if (error.code === "PGRST116") {
-          return NextResponse.json({ error: "Launch not found" }, { status: 404 });
-        }
-        throw error;
-      }
-
-      console.log(`✅ Launch soft deleted successfully`);
-      return NextResponse.json({ 
-        success: true, 
-        message: "Launch deleted (stats preserved)" 
-      });
+      if (deleteError) throw deleteError;
     } else {
-      // Hard delete (remove launch and all P&L snapshots)
-      console.log(`🗑️ Hard deleting launch ${id}...`);
-      
-      // First, delete all P&L snapshots for this launch
-      console.log(`  → Deleting P&L snapshots...`);
-      const { error: snapshotsError } = await supabaseAdmin
-        .from("pnl_snapshots")
-        .delete()
-        .eq("launch_id", id);
-
-      if (snapshotsError) {
-        console.warn("⚠️ Error deleting P&L snapshots:", snapshotsError);
-        // Continue anyway
-      } else {
-        console.log(`  ✅ P&L snapshots deleted`);
-      }
-
-      // Delete launch_wallets relationships
-      console.log(`  → Deleting launch_wallets relationships...`);
-      const { error: launchWalletsError } = await supabaseAdmin
+      // Hard delete (remove all related data)
+      // Delete launch_wallets relationships (CASCADE will handle this, but explicit is better)
+      await supabaseAdmin
         .from("launch_wallets")
         .delete()
-        .eq("launch_id", id);
+        .eq("launch_id", params.id);
 
-      if (launchWalletsError) {
-        console.warn("⚠️ Error deleting launch_wallets:", launchWalletsError);
-        // Continue anyway
-      } else {
-        console.log(`  ✅ Launch wallets relationships deleted`);
-      }
+      // Delete pnl_snapshots
+      await supabaseAdmin
+        .from("pnl_snapshots")
+        .delete()
+        .eq("launch_id", params.id);
 
-      // Finally, delete the launch itself
-      console.log(`  → Deleting launch...`);
-      const { error: launchError } = await supabaseAdmin
+      // Delete launch
+      const { error: deleteError } = await supabaseAdmin
         .from("launches")
         .delete()
-        .eq("id", id);
+        .eq("id", params.id)
+        .eq("team_id", teamId);
 
-      if (launchError) {
-        console.error(`❌ Error deleting launch:`, launchError);
-        if (launchError.code === "PGRST116") {
-          return NextResponse.json({ error: "Launch not found" }, { status: 404 });
-        }
-        throw launchError;
+      if (deleteError) throw deleteError;
+
+      // Recalculate team stats after deleting snapshots
+      console.log(`🔄 Recalculating team stats after hard delete of launch ${params.id}`);
+      try {
+        await updateTeamStats(teamId);
+        console.log(`✅ Team stats recalculated successfully`);
+      } catch (statsError) {
+        console.error(`⚠️ Error recalculating team stats:`, statsError);
+        // Don't fail the deletion if stats update fails, but log it
       }
-
-      console.log(`✅ Launch hard deleted successfully`);
-      return NextResponse.json({ 
-        success: true, 
-        message: "Launch and all stats permanently deleted" 
-      });
     }
+
+    return NextResponse.json({ success: true });
   } catch (error: any) {
     console.error("Error deleting launch:", error);
     return NextResponse.json(

@@ -29,7 +29,7 @@ export function WalletLaunchesExpanded({ walletId }: WalletLaunchesExpandedProps
     );
   }
 
-  if (!walletPnL || walletPnL.launches.length === 0) {
+  if (!walletPnL || !walletPnL.launches || walletPnL.launches.length === 0) {
     return (
       <div className="px-4 py-2 text-sm text-muted-foreground">
         No launches found for this wallet.

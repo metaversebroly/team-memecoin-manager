@@ -2,56 +2,71 @@
 import { supabaseAdmin } from "./server";
 import type { Database } from "./types";
 
-type TeamMember = Database["public"]["Tables"]["team_members"]["Row"];
+type TeamMember = Database["public"]["Tables"]["team_capital"]["Row"];
 type Wallet = Database["public"]["Tables"]["wallets"]["Row"];
 type Launch = Database["public"]["Tables"]["launches"]["Row"];
 type PnLSnapshot = Database["public"]["Tables"]["pnl_snapshots"]["Row"];
 type TeamStats = Database["public"]["Tables"]["team_stats"]["Row"];
 
 /**
- * Get all active (non-deleted) team members
+ * Get all active (non-deleted) team capital contributions for a team
  */
-export async function getTeamMembers(): Promise<TeamMember[]> {
-  const { data, error } = await supabaseAdmin
-    .from("team_members")
+export async function getTeamMembers(teamId?: string): Promise<TeamMember[]> {
+  let query = supabaseAdmin
+    .from("team_capital")
     .select("*")
-    .is("deleted_at", null)
-    .order("created_at", { ascending: true });
+    .is("deleted_at", null);
+
+  if (teamId) {
+    query = query.eq("team_id", teamId);
+  }
+
+  const { data, error } = await query.order("created_at", { ascending: true });
 
   if (error) throw error;
   return data || [];
 }
 
 /**
- * Get all active (non-deleted) wallets
+ * Get all active (non-deleted) wallets for a team
  */
-export async function getWallets(): Promise<Wallet[]> {
-  const { data, error } = await supabaseAdmin
+export async function getWallets(teamId?: string): Promise<Wallet[]> {
+  let query = supabaseAdmin
     .from("wallets")
     .select("*")
-    .is("deleted_at", null)
-    .order("created_at", { ascending: true });
+    .is("deleted_at", null);
+
+  if (teamId) {
+    query = query.eq("team_id", teamId);
+  }
+
+  const { data, error } = await query.order("created_at", { ascending: true });
 
   if (error) throw error;
   return data || [];
 }
 
 /**
- * Get all active (non-deleted) launches
+ * Get all active (non-deleted) launches for a team
  */
-export async function getLaunches(): Promise<Launch[]> {
-  const { data, error } = await supabaseAdmin
+export async function getLaunches(teamId?: string): Promise<Launch[]> {
+  let query = supabaseAdmin
     .from("launches")
     .select("*")
-    .is("deleted_at", null)
-    .order("launched_at", { ascending: false });
+    .is("deleted_at", null);
+
+  if (teamId) {
+    query = query.eq("team_id", teamId);
+  }
+
+  const { data, error } = await query.order("launched_at", { ascending: false });
 
   if (error) throw error;
   return data || [];
 }
 
 /**
- * Get wallets for a specific launch
+ * Get wallets for a specific launch (only active wallets)
  */
 export async function getLaunchWallets(launchId: string): Promise<Wallet[]> {
   const { data, error } = await supabaseAdmin
@@ -60,7 +75,11 @@ export async function getLaunchWallets(launchId: string): Promise<Wallet[]> {
     .eq("launch_id", launchId);
 
   if (error) throw error;
-  return (data || []).map((item: any) => item.wallets).filter(Boolean);
+  
+  // Filter out deleted wallets
+  return (data || [])
+    .map((item: any) => item.wallets)
+    .filter((wallet: Wallet | null) => wallet && !wallet.deleted_at);
 }
 
 /**
@@ -80,57 +99,65 @@ export async function getLatestPnLSnapshot(
     .single();
 
   if (error) {
-    if (error.code === "PGRST116") return null; // No rows found
+    if (error.code === "PGRST116") return null; // No snapshot found
     throw error;
   }
   return data;
 }
 
 /**
- * Get all latest P&L snapshots for a launch (one per wallet)
+ * Get all P&L snapshots for a launch
+ * Optionally filter by team_id
  */
-export async function getLaunchPnLSnapshots(launchId: string): Promise<PnLSnapshot[]> {
-  // Get latest snapshot per wallet for this launch
-  const { data, error } = await supabaseAdmin
+export async function getLaunchPnLSnapshots(launchId: string, teamId?: string): Promise<PnLSnapshot[]> {
+  // Get the latest snapshot per wallet for this launch
+  let query = supabaseAdmin
     .from("pnl_snapshots")
     .select("*")
-    .eq("launch_id", launchId)
-    .order("calculated_at", { ascending: false });
+    .eq("launch_id", launchId);
+  
+  if (teamId) {
+    query = query.eq("team_id", teamId);
+  }
+  
+  const { data, error } = await query.order("calculated_at", { ascending: false });
 
   if (error) throw error;
+  
+  console.log(`📊 getLaunchPnLSnapshots: Found ${data?.length || 0} snapshots for launch ${launchId}${teamId ? ` (team: ${teamId})` : ''}`);
 
-  // Group by wallet_id and keep only the latest for each wallet
+  // Group by wallet_id and get the latest for each
   const latestByWallet = new Map<string, PnLSnapshot>();
-  for (const snapshot of data || []) {
+  (data || []).forEach((snapshot) => {
     const existing = latestByWallet.get(snapshot.wallet_id);
     if (!existing || new Date(snapshot.calculated_at) > new Date(existing.calculated_at)) {
       latestByWallet.set(snapshot.wallet_id, snapshot);
     }
-  }
+  });
 
-  return Array.from(latestByWallet.values());
+  const result = Array.from(latestByWallet.values());
+  console.log(`📊 getLaunchPnLSnapshots: Returning ${result.length} unique wallets`);
+  
+  // Log snapshot values for debugging
+  if (result.length > 0) {
+    console.log(`📊 Snapshot values for launch ${launchId}:`, result.map(s => ({
+      wallet_id: s.wallet_id,
+      total_pnl: s.total_pnl,
+      realized_pnl: s.realized_pnl,
+      unrealized_pnl: s.unrealized_pnl,
+      total_sol_spent: s.total_sol_spent,
+      total_sol_received: s.total_sol_received,
+      buy_count: s.buy_transaction_count,
+      sell_count: s.sell_transaction_count,
+      calculated_at: s.calculated_at
+    })));
+  }
+  
+  return result;
 }
 
 /**
- * Get team stats (singleton)
- */
-export async function getTeamStats(): Promise<TeamStats | null> {
-  const { data, error } = await supabaseAdmin
-    .from("team_stats")
-    .select("*")
-    .limit(1)
-    .single();
-
-  if (error) {
-    if (error.code === "PGRST116") return null;
-    throw error;
-  }
-  return data;
-}
-
-/**
- * Get all P&L snapshots for a specific wallet (across all launches)
- * Returns latest snapshot per launch
+ * Get wallet P&L snapshots for a specific wallet
  */
 export async function getWalletPnLSnapshots(walletId: string): Promise<PnLSnapshot[]> {
   const { data, error } = await supabaseAdmin
@@ -140,226 +167,97 @@ export async function getWalletPnLSnapshots(walletId: string): Promise<PnLSnapsh
     .order("calculated_at", { ascending: false });
 
   if (error) throw error;
+  return data || [];
+}
 
-  // Group by launch_id and keep only the latest for each launch
+/**
+ * Get aggregated P&L for a wallet across all launches
+ * Only uses the LATEST snapshot per launch_id + wallet_id combination
+ */
+export async function getWalletAggregatedPnL(walletId: string): Promise<{
+  totalSOLSpent: number;
+  totalSOLReceived: number;
+  totalCurrentValueSOL: number;
+  totalRealizedPnL: number;
+  totalUnrealizedPnL: number;
+  totalPnL: number;
+}> {
+  const snapshots = await getWalletPnLSnapshots(walletId);
+
+  // Group by launch_id and keep only the latest snapshot for each launch
   const latestByLaunch = new Map<string, PnLSnapshot>();
-  for (const snapshot of data || []) {
+  for (const snapshot of snapshots) {
     const existing = latestByLaunch.get(snapshot.launch_id);
     if (!existing || new Date(snapshot.calculated_at) > new Date(existing.calculated_at)) {
       latestByLaunch.set(snapshot.launch_id, snapshot);
     }
   }
 
-  return Array.from(latestByLaunch.values());
-}
-
-/**
- * Get aggregated P&L for a wallet across all launches
- */
-export async function getWalletAggregatedPnL(walletId: string): Promise<{
-  totalSOLSpent: number;
-  totalSOLReceived: number;
-  totalRealizedPnL: number;
-  totalUnrealizedPnL: number;
-  totalPnL: number;
-  launchesCount: number;
-  launches: Array<{
-    launchId: string;
-    tokenTicker: string | null;
-    tokenName: string | null;
-    realizedPnL: number;
-    unrealizedPnL: number;
-    totalPnL: number;
-    launchedAt: string;
-    status: string;
-  }>;
-}> {
-  // Get all latest snapshots for this wallet
-  const snapshots = await getWalletPnLSnapshots(walletId);
-
-  // Get launches info for these snapshots
-  const launchIds = [...new Set(snapshots.map(s => s.launch_id))];
-  const { data: launches, error: launchesError } = await supabaseAdmin
-    .from("launches")
-    .select("id, token_ticker, token_name, launched_at, status")
-    .in("id", launchIds)
-    .is("deleted_at", null);
-
-  if (launchesError) throw launchesError;
-
-  // Create launch map
-  const launchMap = new Map(
-    (launches || []).map(l => [l.id, l])
-  );
-
-  // Aggregate totals
-  let totalSOLSpent = 0;
-  let totalSOLReceived = 0;
-  let totalRealizedPnL = 0;
-  let totalUnrealizedPnL = 0;
-  let totalPnL = 0;
-
-  // Build launches array with P&L
-  const launchesWithPnL = snapshots.map(snapshot => {
-    const launch = launchMap.get(snapshot.launch_id);
-    if (!launch) return null;
-
-    const realizedPnL = parseFloat(snapshot.realized_pnl?.toString() || "0");
-    const unrealizedPnL = parseFloat(snapshot.unrealized_pnl?.toString() || "0");
-    const total = parseFloat(snapshot.total_pnl?.toString() || "0");
-    const solSpent = parseFloat(snapshot.total_sol_spent?.toString() || "0");
-    const solReceived = parseFloat(snapshot.total_sol_received?.toString() || "0");
-
-    totalSOLSpent += solSpent;
-    totalSOLReceived += solReceived;
-    totalRealizedPnL += realizedPnL;
-    totalUnrealizedPnL += unrealizedPnL;
-    totalPnL += total;
-
-    return {
-      launchId: snapshot.launch_id,
-      tokenTicker: launch.token_ticker,
-      tokenName: launch.token_name,
-      realizedPnL,
-      unrealizedPnL,
-      totalPnL: total,
-      launchedAt: launch.launched_at,
-      status: launch.status,
-    };
-  }).filter(Boolean) as Array<{
-    launchId: string;
-    tokenTicker: string | null;
-    tokenName: string | null;
-    realizedPnL: number;
-    unrealizedPnL: number;
-    totalPnL: number;
-    launchedAt: string;
-    status: string;
-  }>;
-
-  return {
-    totalSOLSpent,
-    totalSOLReceived,
-    totalRealizedPnL,
-    totalUnrealizedPnL,
-    totalPnL,
-    launchesCount: launchesWithPnL.length,
-    launches: launchesWithPnL.sort((a, b) => 
-      new Date(b.launchedAt).getTime() - new Date(a.launchedAt).getTime()
-    ),
-  };
-}
-
-/**
- * Get breakdown for all wallets with aggregated P&L
- */
-export async function getAllWalletsBreakdown(): Promise<Array<{
-  walletId: string;
-  walletAddress: string;
-  walletLabel: string;
-  walletType: string;
-  totalSOLSpent: number;
-  totalSOLReceived: number;
-  totalRealizedPnL: number;
-  totalUnrealizedPnL: number;
-  totalPnL: number;
-  launchesCount: number;
-  bestLaunchPnL: number;
-  worstLaunchPnL: number;
-}>> {
-  // Get all wallets
-  const wallets = await getWallets();
-
-  // Get all snapshots (latest per launch-wallet pair)
-  const { data: allSnapshots, error } = await supabaseAdmin
-    .from("pnl_snapshots")
-    .select("*")
-    .order("calculated_at", { ascending: false });
-
-  if (error) throw error;
-
-  // Group by wallet_id and launch_id, keep latest
-  const latestSnapshots = new Map<string, PnLSnapshot>();
-  for (const snapshot of allSnapshots || []) {
-    const key = `${snapshot.wallet_id}-${snapshot.launch_id}`;
-    const existing = latestSnapshots.get(key);
-    if (!existing || new Date(snapshot.calculated_at) > new Date(existing.calculated_at)) {
-      latestSnapshots.set(key, snapshot);
+  // Aggregate only the latest snapshots
+  return Array.from(latestByLaunch.values()).reduce(
+    (acc, snapshot) => ({
+      totalSOLSpent: acc.totalSOLSpent + Number(snapshot.total_sol_spent),
+      totalSOLReceived: acc.totalSOLReceived + Number(snapshot.total_sol_received),
+      totalCurrentValueSOL: acc.totalCurrentValueSOL + Number(snapshot.current_token_value_sol),
+      totalRealizedPnL: acc.totalRealizedPnL + Number(snapshot.realized_pnl),
+      totalUnrealizedPnL: acc.totalUnrealizedPnL + Number(snapshot.unrealized_pnl),
+      totalPnL: acc.totalPnL + Number(snapshot.total_pnl),
+    }),
+    {
+      totalSOLSpent: 0,
+      totalSOLReceived: 0,
+      totalCurrentValueSOL: 0,
+      totalRealizedPnL: 0,
+      totalUnrealizedPnL: 0,
+      totalPnL: 0,
     }
+  );
+}
+
+/**
+ * Get all wallets breakdown with aggregated P&L
+ */
+export async function getAllWalletsBreakdown(teamId?: string): Promise<
+  Array<{
+    wallet: Wallet;
+    aggregatedPnL: {
+      totalSOLSpent: number;
+      totalSOLReceived: number;
+      totalCurrentValueSOL: number;
+      totalRealizedPnL: number;
+      totalUnrealizedPnL: number;
+      totalPnL: number;
+    };
+  }>
+> {
+  const wallets = await getWallets(teamId);
+  
+  return Promise.all(
+    wallets.map(async (wallet) => {
+      const aggregatedPnL = await getWalletAggregatedPnL(wallet.id);
+      return { wallet, aggregatedPnL };
+    })
+  );
+}
+
+/**
+ * Get team stats for a specific team
+ */
+export async function getTeamStats(teamId?: string): Promise<TeamStats | null> {
+  let query = supabaseAdmin
+    .from("team_stats")
+    .select("*")
+    .limit(1);
+
+  if (teamId) {
+    query = query.eq("team_id", teamId);
   }
 
-  // Aggregate by wallet
-  const walletAggregates = new Map<string, {
-    totalSOLSpent: number;
-    totalSOLReceived: number;
-    totalRealizedPnL: number;
-    totalUnrealizedPnL: number;
-    totalPnL: number;
-    launchesCount: number;
-    launchPnLs: number[];
-  }>();
+  const { data, error } = await query.single();
 
-  for (const snapshot of latestSnapshots.values()) {
-    const walletId = snapshot.wallet_id;
-    const existing = walletAggregates.get(walletId) || {
-      totalSOLSpent: 0,
-      totalSOLReceived: 0,
-      totalRealizedPnL: 0,
-      totalUnrealizedPnL: 0,
-      totalPnL: 0,
-      launchesCount: 0,
-      launchPnLs: [],
-    };
-
-    const solSpent = parseFloat(snapshot.total_sol_spent?.toString() || "0");
-    const solReceived = parseFloat(snapshot.total_sol_received?.toString() || "0");
-    const realizedPnL = parseFloat(snapshot.realized_pnl?.toString() || "0");
-    const unrealizedPnL = parseFloat(snapshot.unrealized_pnl?.toString() || "0");
-    const totalPnL = parseFloat(snapshot.total_pnl?.toString() || "0");
-
-    existing.totalSOLSpent += solSpent;
-    existing.totalSOLReceived += solReceived;
-    existing.totalRealizedPnL += realizedPnL;
-    existing.totalUnrealizedPnL += unrealizedPnL;
-    existing.totalPnL += totalPnL;
-    existing.launchesCount += 1;
-    existing.launchPnLs.push(totalPnL);
-
-    walletAggregates.set(walletId, existing);
+  if (error) {
+    if (error.code === "PGRST116") return null; // No stats found
+    throw error;
   }
-
-  // Build result array
-  return wallets.map(wallet => {
-    const aggregate = walletAggregates.get(wallet.id) || {
-      totalSOLSpent: 0,
-      totalSOLReceived: 0,
-      totalRealizedPnL: 0,
-      totalUnrealizedPnL: 0,
-      totalPnL: 0,
-      launchesCount: 0,
-      launchPnLs: [],
-    };
-
-    const bestLaunchPnL = aggregate.launchPnLs.length > 0
-      ? Math.max(...aggregate.launchPnLs)
-      : 0;
-    const worstLaunchPnL = aggregate.launchPnLs.length > 0
-      ? Math.min(...aggregate.launchPnLs)
-      : 0;
-
-    return {
-      walletId: wallet.id,
-      walletAddress: wallet.address,
-      walletLabel: wallet.label,
-      walletType: wallet.type,
-      totalSOLSpent: aggregate.totalSOLSpent,
-      totalSOLReceived: aggregate.totalSOLReceived,
-      totalRealizedPnL: aggregate.totalRealizedPnL,
-      totalUnrealizedPnL: aggregate.totalUnrealizedPnL,
-      totalPnL: aggregate.totalPnL,
-      launchesCount: aggregate.launchesCount,
-      bestLaunchPnL,
-      worstLaunchPnL,
-    };
-  });
+  return data;
 }

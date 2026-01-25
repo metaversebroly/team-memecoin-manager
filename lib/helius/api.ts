@@ -87,28 +87,101 @@ class HeliusClient {
   }
 
   /**
-   * Get token amount for specific wallet (helper function)
+   * Get token amount for specific wallet using RPC getTokenAccountsByOwner (more reliable)
    */
   async getWalletTokenValue(
     walletAddress: string,
     tokenMint: string
   ): Promise<{ amount: number; rawAmount: string }> {
     try {
+      console.log(`🔍 [Helius] Fetching token balance for wallet ${walletAddress.slice(0, 8)}... and token ${tokenMint.slice(0, 8)}...`);
+      
+      // Try method 1: Use RPC getTokenAccountsByOwner (more reliable for ATA)
+      if (this.apiKey) {
+        try {
+          console.log(`🔍 [Helius RPC] Using RPC method getTokenAccountsByOwner...`);
+          const rpcUrl = `https://rpc.helius.xyz/?api-key=${this.apiKey}`;
+          const rpcResponse = await fetch(rpcUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              jsonrpc: '2.0',
+              id: 1,
+              method: 'getTokenAccountsByOwner',
+              params: [
+                walletAddress,
+                { mint: tokenMint },
+                { encoding: 'jsonParsed' }
+              ]
+            })
+          });
+          
+          if (rpcResponse.ok) {
+            const rpcData = await rpcResponse.json();
+            console.log(`🔍 [Helius RPC] Response:`, JSON.stringify(rpcData).slice(0, 500));
+            
+            if (rpcData.error) {
+              console.warn(`⚠️ [Helius RPC] RPC error:`, rpcData.error);
+            } else if (rpcData.result && rpcData.result.value && rpcData.result.value.length > 0) {
+              const tokenAccount = rpcData.result.value[0];
+              const parsedInfo = tokenAccount.account.data.parsed?.info;
+              if (parsedInfo) {
+                const amount = parsedInfo.tokenAmount?.uiAmount || 0;
+                const rawAmount = parsedInfo.tokenAmount?.amount || "0";
+                const decimals = parsedInfo.tokenAmount?.decimals || 0;
+                
+                console.log(`✅ [Helius RPC] Found token: ${amount.toFixed(4)} tokens (raw: ${rawAmount}, decimals: ${decimals})`);
+                return { amount, rawAmount };
+              }
+            } else {
+              console.log(`⚠️ [Helius RPC] No token accounts found for this mint`);
+            }
+          } else {
+            console.warn(`⚠️ [Helius RPC] HTTP error: ${rpcResponse.status} ${rpcResponse.statusText}`);
+          }
+        } catch (rpcError: any) {
+          console.warn(`⚠️ [Helius] RPC method failed, trying balances endpoint:`, rpcError?.message || rpcError);
+        }
+      } else {
+        console.warn(`⚠️ [Helius] No API key configured, skipping RPC method`);
+      }
+      
+      // Fallback method 2: Use balances endpoint
+      console.log(`🔍 [Helius] Trying balances endpoint...`);
       const balances = await this.getWalletBalances(walletAddress);
       
-      const token = balances.tokens.find(
+      console.log(`🔍 [Helius] Found ${balances.tokens?.length || 0} tokens in wallet`);
+      console.log(`🔍 [Helius] Looking for token mint: ${tokenMint.slice(0, 8)}...`);
+      
+      // Log first few tokens for debugging
+      if (balances.tokens && balances.tokens.length > 0) {
+        console.log(`🔍 [Helius] Sample tokens:`, balances.tokens.slice(0, 5).map(t => ({
+          mint: t.mint.slice(0, 8) + '...',
+          amount: t.amount,
+          decimals: t.decimals
+        })));
+      }
+      
+      const token = balances.tokens?.find(
         t => t.mint.toLowerCase() === tokenMint.toLowerCase()
       );
       
       if (!token) {
+        console.warn(`⚠️ [Helius] Token ${tokenMint.slice(0, 8)}... not found in wallet ${walletAddress.slice(0, 8)}...`);
+        console.warn(`⚠️ [Helius] This could mean:`);
+        console.warn(`   - Wallet doesn't hold this token`);
+        console.warn(`   - Token mint address mismatch`);
+        console.warn(`   - Token was sold/transferred`);
+        console.warn(`   - Token is in an Associated Token Account that Helius doesn't detect`);
         return { amount: 0, rawAmount: "0" };
       }
       
       const amount = parseInt(token.amount) / Math.pow(10, token.decimals);
+      console.log(`✅ [Helius] Found token: ${amount.toFixed(4)} tokens (raw: ${token.amount}, decimals: ${token.decimals})`);
       
       return { amount, rawAmount: token.amount };
     } catch (error) {
-      console.error(`❌ Error fetching wallet token value:`, error);
+      console.error(`❌ [Helius] Error fetching wallet token value:`, error);
       return { amount: 0, rawAmount: "0" };
     }
   }

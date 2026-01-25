@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getLaunchPnLSnapshots, getLaunchWallets } from "@/lib/supabase/queries";
+import { getCurrentUserTeamId } from "@/lib/supabase/team-helper";
+import { supabaseAdmin } from "@/lib/supabase/server";
 
 // Force dynamic rendering
 export const dynamic = 'force-dynamic';
@@ -12,13 +14,36 @@ export async function GET(
   { params }: { params: { id: string } }
 ) {
   try {
-    const { id } = params;
+    const teamId = await getCurrentUserTeamId();
+    
+    if (!teamId) {
+      return NextResponse.json(
+        { error: "Unauthorized or no team found" },
+        { status: 401 }
+      );
+    }
+
+    // Verify launch belongs to team
+    const { data: launch } = await supabaseAdmin
+      .from("launches")
+      .select("id")
+      .eq("id", params.id)
+      .eq("team_id", teamId)
+      .is("deleted_at", null)
+      .single();
+
+    if (!launch) {
+      return NextResponse.json(
+        { error: "Launch not found or doesn't belong to your team" },
+        { status: 404 }
+      );
+    }
 
     // Get wallets for this launch
-    const wallets = await getLaunchWallets(id);
+    const wallets = await getLaunchWallets(params.id);
 
     // Get P&L snapshots for this launch
-    const snapshots = await getLaunchPnLSnapshots(id);
+    const snapshots = await getLaunchPnLSnapshots(params.id);
 
     // Create a map of wallet_id -> latest snapshot
     const snapshotMap = new Map(

@@ -192,10 +192,13 @@ export function GlobalMetrics() {
       <div className="grid gap-2 sm:gap-3 grid-cols-2 lg:grid-cols-3">
         <Card className="p-3 sm:p-4 border border-indigo-500/20 bg-[#0f0f15]/80 backdrop-blur-xl hover:bg-[#151520] hover:border-indigo-500/40 transition-all group relative overflow-hidden">
           <div className="absolute inset-0 bg-gradient-to-br from-indigo-500/5 to-purple-500/5 opacity-0 group-hover:opacity-100 transition-opacity" />
-          <CardHeader className="flex flex-row items-center justify-center space-y-0 pb-1.5 px-0 pt-0 relative z-10">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 px-0 pt-0 relative z-10">
             <CardTitle className="text-xs font-medium text-indigo-200/80">Launches</CardTitle>
+            <div className="p-1 rounded-lg bg-indigo-500/20">
+              <BarChart3 className="h-3 w-3 text-indigo-400" />
+            </div>
           </CardHeader>
-          <CardContent className="pt-1.5 px-0 pb-0 text-center relative z-10">
+          <CardContent className="pt-1.5 px-0 pb-0 relative z-10">
             {isLoading ? (
               <MetricCardSkeleton />
             ) : (

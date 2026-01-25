@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { useStore } from "@/lib/store";
 import { Loader2, AlertTriangle } from "lucide-react";
 import { useToast } from "@/hooks/useToast";
+import { useQueryClient } from "@tanstack/react-query";
 
 interface DeleteWalletModalProps {
   open: boolean;
@@ -32,6 +33,7 @@ export function DeleteWalletModal({
 }: DeleteWalletModalProps) {
   const { removeWallet, loadWallets } = useStore();
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const [keepStats, setKeepStats] = useState(true);
   const [isDeleting, setIsDeleting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -46,6 +48,12 @@ export function DeleteWalletModal({
       // Hard delete would require deleting all related P&L snapshots
       await removeWallet(walletId);
       await loadWallets();
+      
+      // Invalidate all React Query caches that might contain wallet data
+      await queryClient.invalidateQueries({ queryKey: ["wallets-breakdown"] });
+      await queryClient.invalidateQueries({ queryKey: ["launch-wallets-pnl"] });
+      await queryClient.invalidateQueries({ queryKey: ["stats"] });
+      await queryClient.invalidateQueries({ queryKey: ["launches"] });
       
       toast({
         title: "Wallet Deleted",

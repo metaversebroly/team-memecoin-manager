@@ -1,75 +1,54 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/server";
+import { getCurrentUserTeamId } from "@/lib/supabase/team-helper";
 import type { Database } from "@/lib/supabase/types";
 
-type TeamMemberRow = Database["public"]["Tables"]["team_members"]["Row"];
-type TeamMemberUpdate = Database["public"]["Tables"]["team_members"]["Update"];
+export const dynamic = "force-dynamic";
+
+type TeamCapitalRow = Database["public"]["Tables"]["team_capital"]["Row"];
+type TeamCapitalUpdate = Database["public"]["Tables"]["team_capital"]["Update"];
 
 // Helper: Convert Supabase row to frontend format
-function toFrontendTeamMember(row: TeamMemberRow): any {
+function toFrontendTeamMember(row: TeamCapitalRow): any {
   return {
     id: row.id,
     name: row.name,
-    capital: Number(row.capital),
+    capital: parseFloat(row.capital.toString()),
   };
 }
 
-// GET /api/team-members/[id] - Get a single team member
-export async function GET(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
-  try {
-    const { id } = params;
-
-    const { data: teamMember, error } = await supabaseAdmin
-      .from("team_members")
-      .select("*")
-      .eq("id", id)
-      .is("deleted_at", null)
-      .single();
-
-    if (error) {
-      if (error.code === "PGRST116") {
-        return NextResponse.json({ error: "Team member not found" }, { status: 404 });
-      }
-      throw error;
-    }
-
-    return NextResponse.json(toFrontendTeamMember(teamMember));
-  } catch (error: any) {
-    console.error("Error fetching team member:", error);
-    return NextResponse.json(
-      { error: error.message || "Failed to fetch team member" },
-      { status: 500 }
-    );
-  }
-}
-
-// PUT /api/team-members/[id] - Update a team member
+// PUT /api/team-members/[id] - Update a team capital contribution
 export async function PUT(
   request: NextRequest,
   { params }: { params: { id: string } }
 ) {
   try {
-    const { id } = params;
+    const teamId = await getCurrentUserTeamId();
+    
+    if (!teamId) {
+      return NextResponse.json(
+        { error: "Unauthorized or no team found" },
+        { status: 401 }
+      );
+    }
+
     const body = await request.json();
     const { name, capital } = body;
 
-    // Check if team member exists
-    const { data: existingMember, error: checkError } = await supabaseAdmin
-      .from("team_members")
+    // Verify member belongs to team
+    const { data: existingMember } = await supabaseAdmin
+      .from("team_capital")
       .select("id")
-      .eq("id", id)
+      .eq("id", params.id)
+      .eq("team_id", teamId)
       .is("deleted_at", null)
       .single();
 
-    if (checkError || !existingMember) {
+    if (!existingMember) {
       return NextResponse.json({ error: "Team member not found" }, { status: 404 });
     }
 
-    // Build update object
-    const updateData: TeamMemberUpdate = {};
+    const updateData: TeamCapitalUpdate = {};
     if (name !== undefined) {
       if (typeof name !== "string" || name.trim().length === 0) {
         return NextResponse.json(
@@ -80,42 +59,26 @@ export async function PUT(
       updateData.name = name.trim();
     }
     if (capital !== undefined) {
-      if (typeof capital !== "number") {
+      if (typeof capital !== "number" || capital < 0.01) {
         return NextResponse.json(
-          { error: "capital must be a number" },
-          { status: 400 }
-        );
-      }
-      if (capital < 0.01) {
-        return NextResponse.json(
-          { error: "capital must be at least 0.01 SOL" },
+          { error: "capital must be a number >= 0.01 SOL" },
           { status: 400 }
         );
       }
       updateData.capital = capital;
     }
 
-    if (Object.keys(updateData).length === 0) {
-      // No changes, return existing member
-      const { data: teamMember } = await supabaseAdmin
-        .from("team_members")
-        .select("*")
-        .eq("id", id)
-        .single();
-      return NextResponse.json(toFrontendTeamMember(teamMember!));
-    }
-
-    // Update team member
-    const { data: updatedMember, error: updateError } = await supabaseAdmin
-      .from("team_members")
+    const { data: member, error: updateError } = await supabaseAdmin
+      .from("team_capital")
       .update(updateData)
-      .eq("id", id)
+      .eq("id", params.id)
+      .eq("team_id", teamId)
       .select()
       .single();
 
     if (updateError) throw updateError;
 
-    return NextResponse.json(toFrontendTeamMember(updatedMember));
+    return NextResponse.json(toFrontendTeamMember(member));
   } catch (error: any) {
     console.error("Error updating team member:", error);
     return NextResponse.json(
@@ -125,29 +88,44 @@ export async function PUT(
   }
 }
 
-// DELETE /api/team-members/[id] - Soft delete a team member
+// DELETE /api/team-members/[id] - Delete a team capital contribution
 export async function DELETE(
   request: NextRequest,
   { params }: { params: { id: string } }
 ) {
   try {
-    const { id } = params;
-
-    // Soft delete (set deleted_at)
-    const { error } = await supabaseAdmin
-      .from("team_members")
-      .update({ deleted_at: new Date().toISOString() })
-      .eq("id", id)
-      .is("deleted_at", null);
-
-    if (error) {
-      if (error.code === "PGRST116") {
-        return NextResponse.json({ error: "Team member not found" }, { status: 404 });
-      }
-      throw error;
+    const teamId = await getCurrentUserTeamId();
+    
+    if (!teamId) {
+      return NextResponse.json(
+        { error: "Unauthorized or no team found" },
+        { status: 401 }
+      );
     }
 
-    return NextResponse.json({ success: true, message: "Team member deleted" });
+    // Verify member belongs to team
+    const { data: existingMember } = await supabaseAdmin
+      .from("team_capital")
+      .select("id")
+      .eq("id", params.id)
+      .eq("team_id", teamId)
+      .is("deleted_at", null)
+      .single();
+
+    if (!existingMember) {
+      return NextResponse.json({ error: "Team member not found" }, { status: 404 });
+    }
+
+    // Soft delete
+    const { error: deleteError } = await supabaseAdmin
+      .from("team_capital")
+      .update({ deleted_at: new Date().toISOString() })
+      .eq("id", params.id)
+      .eq("team_id", teamId);
+
+    if (deleteError) throw deleteError;
+
+    return NextResponse.json({ success: true });
   } catch (error: any) {
     console.error("Error deleting team member:", error);
     return NextResponse.json(

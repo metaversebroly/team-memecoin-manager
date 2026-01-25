@@ -7,11 +7,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useStore } from "@/lib/store";
 import { WalletsBreakdown } from "@/components/dashboard/WalletsBreakdown";
-import { Wallet, ArrowLeft } from "lucide-react";
+import { Wallet, ArrowLeft, Plus } from "lucide-react";
 import { migrateLocalStorageToSupabase, isMigrationDone } from "@/lib/migration/localStorage-to-supabase";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { MobileDrawer } from "@/components/layout/MobileDrawer";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
+import { AddWalletModal } from "@/components/dashboard/AddWalletModal";
 
 export default function WalletsPage() {
   const router = useRouter();
@@ -20,8 +21,10 @@ export default function WalletsPage() {
     loadWallets,
     migrationDone,
     setMigrationDone,
+    addWallet,
   } = useStore();
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [showAddWalletModal, setShowAddWalletModal] = useState(false);
 
   // Migration and data loading on mount
   useEffect(() => {
@@ -43,16 +46,15 @@ export default function WalletsPage() {
     initializeData();
   }, [migrationDone, setMigrationDone, loadWallets]);
 
-  // Redirect to setup if not complete
+  // Check setup status but don't redirect if user has already completed setup
+  // (they might have deleted all wallets but should still be able to manage wallets)
   useEffect(() => {
-    if (!isSetupComplete) {
-      router.push("/setup");
-    }
-  }, [isSetupComplete, router]);
-
-  if (!isSetupComplete) {
-    return null;
-  }
+    const checkSetup = async () => {
+      const { checkSetupComplete } = useStore.getState();
+      await checkSetupComplete();
+    };
+    checkSetup();
+  }, []);
 
   return (
     <div className="min-h-screen relative overflow-hidden bg-[#0a0a0f]">
@@ -85,11 +87,21 @@ export default function WalletsPage() {
         <main className="px-3 sm:px-4 lg:px-6 py-4 sm:py-6">
           {/* Page Title */}
           <div className="mb-4 sm:mb-6">
-            <div className="flex items-center gap-3 mb-2">
-              <Wallet className="h-5 w-5 sm:h-6 sm:w-6 text-indigo-400" />
-              <h1 className="text-xl sm:text-2xl font-bold bg-gradient-to-r from-indigo-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
-                Wallets Breakdown
-              </h1>
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-3">
+                <Wallet className="h-5 w-5 sm:h-6 sm:w-6 text-indigo-400" />
+                <h1 className="text-xl sm:text-2xl font-bold bg-gradient-to-r from-indigo-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
+                  Wallets Breakdown
+                </h1>
+              </div>
+              <Button
+                onClick={() => setShowAddWalletModal(true)}
+                className="bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white border-0 shadow-lg shadow-indigo-500/50"
+              >
+                <Plus className="h-4 w-4 mr-2" />
+                <span className="hidden sm:inline">Add Wallet</span>
+                <span className="sm:hidden">Add</span>
+              </Button>
             </div>
             <p className="text-sm text-indigo-200/70">
               View P&L performance across all wallets and launches
@@ -107,6 +119,12 @@ export default function WalletsPage() {
           </Card>
         </main>
       </div>
+
+      {/* Add Wallet Modal */}
+      <AddWalletModal
+        open={showAddWalletModal}
+        onClose={() => setShowAddWalletModal(false)}
+      />
     </div>
   );
 }

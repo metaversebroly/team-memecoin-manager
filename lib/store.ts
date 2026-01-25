@@ -38,6 +38,7 @@ interface StoreState {
 
   // Setup
   completeSetup: () => void;
+  checkSetupComplete: () => Promise<boolean>; // Check if setup is complete based on Supabase data
   setSolPrice: (price: number) => void;
   loadSolPrice: () => Promise<void>; // Load SOL price dynamically
   setMigrationDone: () => void;
@@ -127,12 +128,19 @@ export const useStore = create<StoreState>()(
       // Wallet actions
       loadWallets: async () => {
         try {
+          console.log("📡 Loading wallets from API...");
           const response = await fetch("/api/wallets");
-          if (!response.ok) throw new Error("Failed to load wallets");
+          if (!response.ok) {
+            const errorText = await response.text();
+            console.error("❌ Failed to load wallets:", response.status, errorText);
+            throw new Error(`Failed to load wallets: ${response.status}`);
+          }
           const data = await response.json();
+          console.log(`✅ Loaded ${data.length} wallets from API:`, data.map((w: any) => ({ id: w.id, address: w.address.slice(0, 8) + "...", type: w.type })));
           set({ wallets: data });
         } catch (error) {
           console.error("Error loading wallets:", error);
+          throw error;
         }
       },
 
@@ -143,29 +151,77 @@ export const useStore = create<StoreState>()(
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(wallet),
           });
-          if (!response.ok) throw new Error("Failed to add wallet");
-          const newWallet = await response.json();
-          set((state) => ({
-            wallets: [...state.wallets, newWallet],
-          }));
+          
+          if (!response.ok) {
+            const errorData = await response.json().catch(() => ({}));
+            const errorMessage = errorData.error || `Failed to add wallet (${response.status})`;
+            throw new Error(errorMessage);
+          }
+          
+          const walletData = await response.json();
+          console.log("✅ Wallet added/restored:", walletData.id, walletData.address.slice(0, 8) + "...");
+          
+          // Always update state with the wallet returned by API (could be existing or new)
+          set((state) => {
+            // Check if wallet already exists in state by ID or address
+            const existingIndex = state.wallets.findIndex(
+              w => w.id === walletData.id || w.address.toLowerCase() === walletData.address.toLowerCase()
+            );
+            
+            if (existingIndex >= 0) {
+              // Update existing wallet
+              const updatedWallets = [...state.wallets];
+              updatedWallets[existingIndex] = walletData;
+              console.log(`✅ Updated wallet in store at index ${existingIndex}`);
+              return { wallets: updatedWallets };
+            } else {
+              // Add new wallet
+              console.log(`✅ Added new wallet to store (total: ${state.wallets.length + 1})`);
+              return { wallets: [...state.wallets, walletData] };
+            }
+          });
         } catch (error) {
-          console.error("Error adding wallet:", error);
+          console.error("❌ Error adding wallet:", error);
           throw error;
         }
       },
 
       addWallets: async (wallets) => {
         try {
+          console.log(`📝 Adding ${wallets.length} wallets in bulk...`);
           const response = await fetch("/api/wallets/bulk", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ wallets }),
           });
-          if (!response.ok) throw new Error("Failed to add wallets");
+          
+          if (!response.ok) {
+            const errorData = await response.json().catch(() => ({}));
+            const errorMessage = errorData.error || `Failed to add wallets (${response.status})`;
+            console.error("❌ Bulk add error:", errorMessage);
+            throw new Error(errorMessage);
+          }
+          
           const result = await response.json();
-          set((state) => ({
-            wallets: [...state.wallets, ...result.wallets],
-          }));
+          // API returns array directly, not wrapped in { wallets: [...] }
+          const newWallets = Array.isArray(result) ? result : (result.wallets || []);
+          console.log(`✅ Added ${newWallets.length} wallets (may include restored wallets)`);
+          
+          // Update state, avoiding duplicates
+          set((state) => {
+            const existingAddresses = new Set(state.wallets.map(w => w.address));
+            const walletsToAdd = newWallets.filter(w => !existingAddresses.has(w.address));
+            const walletsToUpdate = newWallets.filter(w => existingAddresses.has(w.address));
+            
+            // Update existing wallets
+            let updatedWallets = state.wallets.map(w => {
+              const updated = walletsToUpdate.find(nw => nw.id === w.id || nw.address === w.address);
+              return updated || w;
+            });
+            
+            // Add new wallets
+            return { wallets: [...updatedWallets, ...walletsToAdd] };
+          });
         } catch (error) {
           console.error("Error adding wallets:", error);
           throw error;
@@ -174,13 +230,26 @@ export const useStore = create<StoreState>()(
 
       removeWallet: async (id) => {
         try {
+          console.log("🗑️ Removing wallet:", id);
           const response = await fetch(`/api/wallets/${id}`, {
             method: "DELETE",
           });
-          if (!response.ok) throw new Error("Failed to remove wallet");
+          if (!response.ok) {
+            const errorData = await response.json().catch(() => ({}));
+            const errorMessage = errorData.error || `Failed to remove wallet (${response.status})`;
+            throw new Error(errorMessage);
+          }
+          
+          // Update local state immediately
           set((state) => ({
             wallets: state.wallets.filter((w) => w.id !== id),
           }));
+          
+          // Reload wallets to ensure sync with server
+          console.log("🔄 Reloading wallets after deletion...");
+          await get().loadWallets();
+          
+          console.log("✅ Wallet removed successfully");
         } catch (error) {
           console.error("Error removing wallet:", error);
           throw error;
@@ -189,13 +258,22 @@ export const useStore = create<StoreState>()(
 
       updateWallet: async (id, data) => {
         try {
+          console.log("📝 Updating wallet:", id, data);
           const response = await fetch(`/api/wallets/${id}`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(data),
           });
-          if (!response.ok) throw new Error("Failed to update wallet");
+          
+          if (!response.ok) {
+            const errorData = await response.json().catch(() => ({}));
+            const errorMessage = errorData.error || `Failed to update wallet (${response.status})`;
+            console.error("❌ Update wallet error:", errorMessage);
+            throw new Error(errorMessage);
+          }
+          
           const updated = await response.json();
+          console.log("✅ Wallet updated:", updated.id);
           set((state) => ({
             wallets: state.wallets.map((w) => (w.id === id ? updated : w)),
           }));
@@ -359,6 +437,51 @@ export const useStore = create<StoreState>()(
 
       // Setup
       completeSetup: () => set({ isSetupComplete: true }),
+      
+      checkSetupComplete: async () => {
+        try {
+          const currentState = get();
+          
+          // If setup was already marked as complete, keep it that way
+          // (user might have deleted all wallets but setup was already done)
+          if (currentState.isSetupComplete) {
+            console.log("✅ Setup already marked as complete, keeping status");
+            return true;
+          }
+          
+          // Check if user has at least one wallet (dev wallet required)
+          const response = await fetch("/api/wallets");
+          if (!response.ok) {
+            console.log("⚠️ Could not check wallets, checking existing state");
+            // If setup was already complete, keep it that way
+            return currentState.isSetupComplete;
+          }
+          const wallets = await response.json();
+          const hasDevWallet = wallets.some((w: Wallet) => w.type === "dev");
+          const isComplete = hasDevWallet && wallets.length > 0;
+          
+          console.log(`🔍 Setup check: ${wallets.length} wallets, has dev wallet: ${hasDevWallet}, complete: ${isComplete}`);
+          
+          // Only set to true if complete, never set to false
+          if (isComplete) {
+            set({ isSetupComplete: true });
+            return true;
+          }
+          
+          // If not complete but was previously complete, keep it as complete
+          // (user deleted wallets but setup was done before)
+          if (currentState.isSetupComplete) {
+            console.log("✅ Setup was previously complete, keeping status even with 0 wallets");
+            return true;
+          }
+          
+          return false;
+        } catch (error) {
+          console.error("Error checking setup complete:", error);
+          // On error, return current state
+          return get().isSetupComplete;
+        }
+      },
       setSolPrice: (price) => set({ solPriceUSD: price }),
       loadSolPrice: async () => {
         try {
