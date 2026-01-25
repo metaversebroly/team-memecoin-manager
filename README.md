@@ -4,7 +4,7 @@ A portfolio tracker for teams launching multiple memecoins on Solana. Track P&L 
 
 ## Current Status
 
-**Phase:** V1 (Supabase + Background Jobs) - **Phase 7 Completed ✅**
+**Phase:** V1 (Supabase + Background Jobs) - **Phase 11.1 In Progress 🔄**
 
 The app has been migrated from **localStorage** to **Supabase**:
 - ✅ Database persistence (Supabase PostgreSQL)
@@ -15,8 +15,8 @@ The app has been migrated from **localStorage** to **Supabase**:
 - ✅ Dashboard enhancements (Global Metrics, Performance Analytics)
 - ✅ Optimizations & Performance (caching, retry logic, optimistic updates)
 - ✅ UI/UX improvements (skeletons, toasts, modern design)
-- 🔮 Wallets Breakdown (Phase 8 - Next)
-- 🔮 Multi-user support (Phase 11 - Planned)
+- ✅ Wallets Breakdown (Phase 8 - Completed)
+- 🔄 Authentication & Multi-Users (Phase 11.1 - In Progress)
 
 ## Features (Current - V1)
 
@@ -77,10 +77,16 @@ The app has been migrated from **localStorage** to **Supabase**:
 - Advanced filtering and search
 - Launch notes and tags
 
-### Phase 11: Authentication & Multi-Users
-- User authentication (Gmail/Email via Supabase Auth)
-- Team login & shared dashboard
-- Multi-user support
+### Phase 11: Authentication & Multi-Users (In Progress)
+- 🔄 **11.1** - Configuration Supabase Auth (Email/Password) - In Progress
+- ⏭️ **11.2** - Schéma base de données multi-tenant
+- ⏭️ **11.3** - Client Supabase et hooks d'authentification
+- ⏭️ **11.4** - Pages d'authentification (Login, Register, Profile)
+- ⏭️ **11.5** - Gestion des équipes (invitations)
+- ⏭️ **11.6** - Adaptation du store et des composants
+- ⏭️ **11.7** - Protection des routes et redirections
+- ⏭️ **11.8** - UI/UX Auth
+- ⏭️ **11.9** - Tests et nettoyage
 
 ## Tech Stack
 
@@ -91,10 +97,15 @@ The app has been migrated from **localStorage** to **Supabase**:
 - **Zustand** - State management with localStorage persistence
 - **React Query** - API caching and auto-refresh (5min interval)
 - **shadcn/ui** - UI components
-- **Helius API** - On-chain transaction data for Solana (Free tier: 50 req/min)
-  - Transaction parsing for buys/sells
-  - Retry logic with exponential backoff
-  - Limited to 100 transactions per wallet
+- **Moralis API** - Token swap history for Solana wallets (`/account/mainnet/${walletAddress}/swaps`)
+  - Wallet-specific endpoint for efficient swap retrieval
+  - Pagination up to 100 pages if sells found but no buys
+  - Extensive logging for debugging
+  - ⚠️ **Known Issue**: May not return all buy transactions for certain wallet/token pairs
+- **Helius API** - Token balances and metadata (Free tier: 50 req/min)
+  - Current token holdings via `getTokenAccountsByOwner`
+  - Fallback to `/v0/addresses/${address}/balances` endpoint
+  - RPC method `getTransaction` available for direct transaction fetching
 - **DexScreener API** - Token prices and metadata
   - Dynamic SOL price (WSOL) with 5min cache
   - Token price cache (5min) to reduce API calls
@@ -125,15 +136,15 @@ Create `.env.local` and add your API keys:
 
 ```bash
 # Required (Current)
+NEXT_PUBLIC_MORALIS_API_KEY=your_moralis_api_key_here
 NEXT_PUBLIC_HELIUS_API_KEY=your_helius_api_key_here
-
-# V1 - Supabase (coming soon)
 NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
 SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
 ```
 
 **Get API Keys:**
+- Moralis: [moralis.io](https://moralis.io/) (Free tier available)
 - Helius: [helius.dev](https://www.helius.dev/) (Free tier available)
 - Supabase: [supabase.com](https://supabase.com/) (Free tier available)
 
@@ -164,10 +175,15 @@ team-memecoin-manager/
 │   └── setup/                # Setup step components
 ├── lib/
 │   ├── store.ts              # Zustand store (UI state only, data from Supabase)
+│   ├── moralis/              # Moralis API client
+│   │   ├── transactions.ts   # Token swap history (wallet-specific endpoint)
+│   │   └── types.ts          # Moralis API types
 │   ├── helius/               # Helius API client
-│   │   ├── api.ts            # Wallet balances, token metadata
-│   │   ├── transactions.ts   # Transaction parsing (swaps)
+│   │   ├── api.ts            # Wallet balances, token metadata, RPC methods
 │   │   └── types.ts          # Helius API types
+│   ├── birdeye/              # Birdeye API client (structure ready)
+│   │   ├── api.ts            # Birdeye API client (basic structure)
+│   │   └── types.ts          # Birdeye API types
 │   ├── pricing/              # Price APIs
 │   │   └── dexscreener.ts   # DexScreener price client (tokens + SOL)
 │   ├── calculations/         # P&L calculation logic
@@ -244,12 +260,12 @@ team-memecoin-manager/
 
 The app uses **on-chain transaction history** to calculate accurate P&L:
 
-1. **Fetch all transactions** for each wallet + token pair via Helius API
-2. **Parse swap transactions** (identify buys and sells)
+1. **Fetch all swaps** for each wallet + token pair via Moralis API (`/account/mainnet/${walletAddress}/swaps`)
+2. **Parse swap transactions** (identify buys and sells based on tokens exchanged)
 3. **Calculate totals:**
    - Total SOL spent on buys
    - Total SOL received from sells
-   - Current token holdings value (tokens × price)
+   - Current token holdings value (tokens × price) via Helius API
 4. **P&L Formula:**
    ```
    Realized P&L = Total SOL received from sells - Total SOL spent on buys
@@ -263,6 +279,8 @@ This approach:
 - ✅ Accurate historical data
 - ✅ Handles partial sells correctly
 - ✅ Works even if token is rugged (0 value)
+
+⚠️ **Known Issue**: Moralis API may not return all buy transactions for certain wallet/token pairs, even when transactions exist on-chain. This can lead to incorrect `realizedPnL` calculations. Migration to an alternative provider (Birdeye, Helius RPC direct, or Jupiter) is being considered.
 
 ## Architecture (V1)
 
@@ -288,7 +306,13 @@ This approach:
 │  Every 5 min    │
 └────────┬────────┘
          │
-         │ Fetch transactions
+         │ Fetch swaps
+         ▼
+┌─────────────────┐
+│  Moralis API    │
+│  Wallet swaps   │
+└────────┬────────┘
+         │ Fetch balances
          ▼
 ┌─────────────────┐
 │  Helius API     │
@@ -300,8 +324,9 @@ This approach:
 
 **Vercel Cron Job** (`/api/cron/calculate-pnl`):
 - Runs every 5 minutes
-- Fetches transactions from Helius (with DB cache)
-- Calculates P&L for active launches
+- Fetches swaps from Moralis API (wallet-specific endpoint)
+- Fetches token balances from Helius API
+- Calculates P&L for active launches (with DB cache)
 - Stores results in Supabase
 - Updates aggregated stats
 
@@ -313,9 +338,17 @@ This approach:
 
 ## API Rate Limits
 
+### Moralis API
+- **Free Tier:** Limited requests (check Moralis dashboard)
+- **Endpoint:** `/account/mainnet/${walletAddress}/swaps` (wallet-specific)
+- **Pagination:** Up to 100 pages searched if sells found but no buys
+- **Known Issue:** May not return all buy transactions for certain wallet/token pairs
+- **Upgrade:** Pro plan available (check Moralis pricing)
+
 ### Helius API
 - **Free Tier:** 50 requests/minute
-- **Transaction Limit:** 500 transactions max per wallet (to avoid rate limits)
+- **Used for:** Token balances and metadata
+- **RPC Method:** `getTransaction` available for direct transaction fetching
 - **Upgrade:** Developer plan ($49/mo) for higher limits
 
 ### DexScreener API
@@ -335,13 +368,15 @@ This approach:
 ### Environment Variables
 
 **Required:**
-- `NEXT_PUBLIC_HELIUS_API_KEY` - Helius API key for on-chain data
+- `NEXT_PUBLIC_MORALIS_API_KEY` - Moralis API key for token swap history
+- `NEXT_PUBLIC_HELIUS_API_KEY` - Helius API key for token balances and metadata
 - `NEXT_PUBLIC_SUPABASE_URL` - Supabase project URL
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` - Supabase anonymous key (public)
 - `SUPABASE_SERVICE_ROLE_KEY` - Supabase service role key (server-only)
 
 **Optional:**
 - `CRON_SECRET` - Secret to secure cron job endpoint (recommended for production)
+- `NEXT_PUBLIC_BIRDEYE_API_KEY` - Birdeye API key (if migrating to Birdeye)
 
 ### Clearing Data
 
@@ -359,12 +394,13 @@ This approach:
 ## Limitations & Known Issues
 
 ### Current (V1)
-- **Helius Rate Limits:** With many wallets or very active wallets, you may hit rate limits (50 req/min free tier). Optimizations applied: 100 transactions max per wallet, batch requests, caching.
+- ⚠️ **Moralis API - Missing Buy Transactions:** Moralis may not return all buy transactions for certain wallet/token pairs, even when transactions exist on-chain and are recent (e.g., 21 hours ago). This can lead to incorrect `realizedPnL` calculations (`totalSOLSpent = 0`). Migration to an alternative provider (Birdeye, Helius RPC direct, or Jupiter) is being considered.
+- **Helius Rate Limits:** With many wallets or very active wallets, you may hit rate limits (50 req/min free tier). Optimizations applied: batch requests, caching.
 - **Token Metadata:** DexScreener metadata may not be available for very new tokens
-- **Wallets Breakdown:** Not yet implemented (Phase 8 - Next)
-- **Multi-User:** Not yet implemented (single user only - Phase 11)
-- **Authentication:** Not yet implemented (Phase 11)
-- **Team Sharing:** Not yet implemented (Phase 11)
+- **Wallets Breakdown:** ✅ Implemented (Phase 8 - Completed)
+- **Multi-User:** Partially implemented (Phase 11 - In Progress, blocked on route protection)
+- **Authentication:** Partially implemented (Phase 11 - In Progress, blocked on route protection)
+- **Team Sharing:** Partially implemented (Phase 11 - In Progress)
 
 ## Roadmap
 
